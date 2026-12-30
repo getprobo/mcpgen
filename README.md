@@ -29,7 +29,7 @@ go install go.probo.inc/mcpgen@latest
 Or build from source:
 
 ```bash
-git clone https://github.com/probo-inc/mcpgen
+git clone https://github.com/getprobo/mcpgen
 cd mcpgen
 go build -o mcpgen
 ```
@@ -358,17 +358,16 @@ See the `examples/` directory for complete working examples.
 
 ## Development
 
-### Building
-
 ```bash
-go build -o mcpgen
+make build      # Build bin/mcpgen
+make test       # Run the tests
+make lint       # Requires golangci-lint
+make fmt        # Fix formatting and lint findings
+make vulncheck  # Look for known vulnerabilities
+make demo       # Regenerate and build examples/demo
 ```
 
-### Testing
-
-```bash
-go test ./...
-```
+See [contrib/RELEASE.md](contrib/RELEASE.md) to publish a release.
 
 ## Contributing
 

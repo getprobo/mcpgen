@@ -16,6 +16,7 @@ func execute(t *testing.T, args ...string) error {
 	rootCmd.SetArgs(args)
 	rootCmd.SilenceUsage = true
 	rootCmd.SilenceErrors = true
+
 	return rootCmd.Execute()
 }
 
@@ -27,6 +28,7 @@ func TestInitThenGenerate(t *testing.T) {
 	assert.FileExists(t, "demo/schema.yaml")
 
 	require.NoError(t, execute(t, "generate", "--config", "demo/mcpgen.yaml"))
+
 	for _, file := range []string{"models.go", "resolver.go", "schema.resolvers.go", "server/server.go"} {
 		assert.FileExists(t, filepath.Join("demo/generated", file))
 	}
@@ -83,4 +85,13 @@ func TestGenerateErrors(t *testing.T) {
 
 func TestVersion(t *testing.T) {
 	require.NoError(t, execute(t, "version"))
+}
+
+func TestCurrentVersion(t *testing.T) {
+	assert.NotEmpty(t, currentVersion())
+
+	version = "1.2.3"
+
+	t.Cleanup(func() { version = "" })
+	assert.Equal(t, "1.2.3", currentVersion())
 }

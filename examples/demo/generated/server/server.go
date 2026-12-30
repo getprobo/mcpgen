@@ -44,7 +44,7 @@ func New(resolver ResolverInterface, opts ...mcputil.Option) *mcp.Server {
 }
 
 func registerToolHandlers(server *mcp.Server, resolver ResolverInterface, opts *mcputil.Options) {
-	mcp.AddTool(
+	mcputil.AddTool(
 		server,
 		&mcp.Tool{
 			Name:         "calculate",
@@ -66,7 +66,7 @@ func registerToolHandlers(server *mcp.Server, resolver ResolverInterface, opts *
 			return resolver.CalculateTool(ctx, req, input)
 		},
 	)
-	mcp.AddTool(
+	mcputil.AddTool(
 		server,
 		&mcp.Tool{
 			Name:        "calculate2",
@@ -87,7 +87,7 @@ func registerToolHandlers(server *mcp.Server, resolver ResolverInterface, opts *
 			return resolver.Calculate2Tool(ctx, req, input)
 		},
 	)
-	mcp.AddTool(
+	mcputil.AddTool(
 		server,
 		&mcp.Tool{
 			Name:         "create_task",
@@ -109,7 +109,7 @@ func registerToolHandlers(server *mcp.Server, resolver ResolverInterface, opts *
 			return resolver.CreateTaskTool(ctx, req, input)
 		},
 	)
-	mcp.AddTool(
+	mcputil.AddTool(
 		server,
 		&mcp.Tool{
 			Name:        "search",
@@ -129,7 +129,7 @@ func registerToolHandlers(server *mcp.Server, resolver ResolverInterface, opts *
 			return resolver.SearchTool(ctx, req, input)
 		},
 	)
-	mcp.AddTool(
+	mcputil.AddTool(
 		server,
 		&mcp.Tool{
 			Name:        "get_history",

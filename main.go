@@ -4,13 +4,30 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"go.probo.inc/mcpgen/internal/codegen"
 	"go.probo.inc/mcpgen/internal/config"
 )
 
-var version = "dev"
+// version is set at build time in released binaries.
+var version string
+
+// currentVersion returns the version of this build. Binaries built with
+// "go install go.probo.inc/mcpgen@version" get it from the module.
+func currentVersion() string {
+	if version != "" {
+		return version
+	}
+
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return strings.TrimPrefix(info.Main.Version, "v")
+	}
+
+	return "dev"
+}
 
 func main() {
 	if err := rootCmd.Execute(); err != nil {
@@ -30,7 +47,7 @@ var versionCmd = &cobra.Command{
 	Use:   "version",
 	Short: "Print the version number of mcpgen",
 	Run: func(cmd *cobra.Command, args []string) {
-		fmt.Printf("mcpgen %s\n", version)
+		fmt.Printf("mcpgen %s\n", currentVersion())
 	},
 }
 
@@ -57,6 +74,7 @@ var initCmd = &cobra.Command{
 		if len(args) > 0 {
 			name = args[0]
 		}
+
 		return runInit(name)
 	},
 }
@@ -94,6 +112,7 @@ func runGenerate(configFile string) error {
 	}
 
 	fmt.Println("✓ Code generation completed successfully!")
+
 	return nil
 }
 

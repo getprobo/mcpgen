@@ -1,0 +1,97 @@
+name: "make"
+
+on:
+  push:
+    branches:
+      - "main"
+  pull_request:
+    branches:
+      - "main"
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: "read"
+
+jobs:
+  lint:
+    name: "lint"
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 20
+    steps:
+      - uses: "actions/checkout@v7.0.1"
+        with:
+          persist-credentials: false
+      - uses: "actions/setup-go@v7.0.0"
+        with:
+          go-version: "1.27.x"
+      - uses: "golangci/golangci-lint-action@v9.3.0"
+        with:
+          version: "v2.14.0"
+          install-only: true
+      - name: "Run gofmt"
+        run: |
+          output="$(gofmt -l main.go main_test.go internal mcp)"
+          if [ -n "$output" ]; then
+            echo "error: 'gofmt' found unformatted files:"
+            echo "$output"
+            exit 1
+          fi
+      - name: "Run go fix"
+        run: |
+          output="$(go fix -diff -omitzero=false ./...)"
+          if [ -n "$output" ]; then
+            echo "error: 'go fix' suggests changes; please apply them"
+            echo "$output"
+            exit 1
+          fi
+      - run: "make lint"
+
+  test:
+    name: "test (go ${{ matrix.go }})"
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest version that go.mod allows, and the one used for releases.
+        go: ["1.26.x", "1.27.x"]
+    steps:
+      - uses: "actions/checkout@v7.0.1"
+        with:
+          persist-credentials: false
+      - uses: "actions/setup-go@v7.0.0"
+        with:
+          go-version: "${{ matrix.go }}"
+      - run: "make test"
+
+  demo:
+    name: "demo"
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 20
+    steps:
+      - uses: "actions/checkout@v7.0.1"
+        with:
+          persist-credentials: false
+      - uses: "actions/setup-go@v7.0.0"
+        with:
+          go-version: "1.27.x"
+          cache-dependency-path: "**/go.sum"
+      - run: "make demo"
+      - name: "Check that the generated code is up to date"
+        run: "git diff --exit-code"
+
+  vulncheck:
+    name: "vulncheck"
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 20
+    steps:
+      - uses: "actions/checkout@v7.0.1"
+        with:
+          persist-credentials: false
+      - uses: "actions/setup-go@v7.0.0"
+        with:
+          go-version: "1.27.x"
+      - run: "make vulncheck"

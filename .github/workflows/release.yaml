@@ -1,0 +1,112 @@
+name: "release"
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: "read"
+
+jobs:
+  build:
+    name: "build"
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 30
+    steps:
+      - uses: "actions/checkout@v7.0.1"
+        with:
+          persist-credentials: false
+      - uses: "actions/setup-go@v7.0.0"
+        with:
+          go-version: "1.27.x"
+          cache: false
+      - name: "Check the version"
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$(cat VERSION)" != "$VERSION" ]; then
+            echo "error: VERSION is $(cat VERSION), but the tag is ${GITHUB_REF_NAME}"
+            exit 1
+          fi
+          if ! grep -qF "## [${VERSION}]" CHANGELOG.md; then
+            echo "error: CHANGELOG.md has no entry for ${VERSION}"
+            exit 1
+          fi
+      - run: "make test"
+      - name: "Build archives"
+        env:
+          CGO_ENABLED: "0"
+        run: "contrib/ci/build-archives.sh"
+      - uses: "actions/upload-artifact@v7.0.2"
+        with:
+          name: "archives"
+          path: "dist/archives/"
+          if-no-files-found: error
+          retention-days: 1
+
+  github-release:
+    name: "github-release"
+    needs: [build]
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 30
+    permissions:
+      contents: "write"
+      id-token: "write"
+      attestations: "write"
+    steps:
+      - uses: "actions/checkout@v7.0.1"
+        with:
+          persist-credentials: false
+      - uses: "sigstore/cosign-installer@v4.1.4"
+      - uses: "actions/download-artifact@v8.0.2"
+        with:
+          name: "archives"
+          path: "archives"
+      - name: "Generate checksums and sign"
+        run: |
+          cd archives
+          sha256sum *.tar.gz *.zip > checksums.txt
+          cosign sign-blob --bundle="checksums.txt.bundle" checksums.txt --yes
+      - name: "Generate SBOM"
+        uses: "anchore/sbom-action@v0.24.4"
+        with:
+          path: ./
+          format: cyclonedx-json
+          output-file: sbom.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: "Run vulnerability scan"
+        uses: "anchore/scan-action@v7.4.3"
+        with:
+          sbom: "sbom.json"
+          fail-build: true
+          severity-cutoff: critical
+          output-format: table
+      - name: "Attest SBOM for archives"
+        uses: "actions/attest-sbom@v4.1.0"
+        with:
+          subject-path: "archives/*.tar.gz, archives/*.zip"
+          sbom-path: "sbom.json"
+      - name: "Attest build provenance for archives"
+        uses: "actions/attest-build-provenance@v4.2.2"
+        with:
+          subject-path: "archives/*.tar.gz, archives/*.zip"
+      - name: "Extract release notes"
+        run: |
+          contrib/ci/release-notes.sh "${GITHUB_REF_NAME#v}" > release-notes.md
+          contrib/ci/release-verify-notes.sh mcpgen_Darwin_arm64.tar.gz >> release-notes.md
+      - name: "Create GitHub release"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PRERELEASE_FLAG=""
+          case "$GITHUB_REF_NAME" in
+            *-*) PRERELEASE_FLAG="--prerelease" ;;
+          esac
+
+          gh release create "${GITHUB_REF_NAME}" \
+            --verify-tag \
+            --title "${GITHUB_REF_NAME}" \
+            --notes-file release-notes.md \
+            $PRERELEASE_FLAG \
+            archives/* sbom.json
