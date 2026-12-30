@@ -59,7 +59,7 @@ func TestGenerateWithCustomTypes(t *testing.T) {
 		"time",
 		"github.com/google/uuid",
 		"github.com/shopspring/decimal",
-		"json",
+		"encoding/json",
 		"go.probo.inc/mcpgen/mcp",
 	}
 	for _, imp := range expectedImports {

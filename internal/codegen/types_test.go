@@ -44,7 +44,7 @@ func TestParseTypeMapping(t *testing.T) {
 			name:           "json.RawMessage",
 			input:          "json.RawMessage",
 			wantGoType:     "json.RawMessage",
-			wantImportPath: "json",
+			wantImportPath: "encoding/json",
 		},
 	}
 

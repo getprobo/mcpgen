@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -187,6 +188,29 @@ func GetMCPFile(s *Schema) (*MCPFile, error) {
 	return file, nil
 }
 
+// SubSchemas returns the direct subschemas of s, in no particular order.
+func SubSchemas(s *Schema) []*Schema {
+	var subSchemas []*Schema
+
+	for _, subSchema := range []*Schema{s.Items, s.Not, s.AdditionalProperties} {
+		if subSchema != nil {
+			subSchemas = append(subSchemas, subSchema)
+		}
+	}
+
+	subSchemas = append(subSchemas, s.AnyOf...)
+	subSchemas = append(subSchemas, s.AllOf...)
+	subSchemas = append(subSchemas, s.OneOf...)
+
+	for _, named := range []map[string]*Schema{s.Properties, s.PatternProperties, s.Defs} {
+		for _, subSchema := range named {
+			subSchemas = append(subSchemas, subSchema)
+		}
+	}
+
+	return subSchemas
+}
+
 // ContainsMCPFile reports whether s or any of its subschemas carries the
 // x-mcp-file keyword. References are not followed.
 func ContainsMCPFile(s *Schema) bool {
@@ -198,27 +222,7 @@ func ContainsMCPFile(s *Schema) bool {
 		return true
 	}
 
-	if ContainsMCPFile(s.Items) || ContainsMCPFile(s.Not) || ContainsMCPFile(s.AdditionalProperties) {
-		return true
-	}
-
-	for _, subSchemas := range [][]*Schema{s.AnyOf, s.AllOf, s.OneOf} {
-		for _, subSchema := range subSchemas {
-			if ContainsMCPFile(subSchema) {
-				return true
-			}
-		}
-	}
-
-	for _, subSchemas := range []map[string]*Schema{s.Properties, s.PatternProperties} {
-		for _, subSchema := range subSchemas {
-			if ContainsMCPFile(subSchema) {
-				return true
-			}
-		}
-	}
-
-	return false
+	return slices.ContainsFunc(SubSchemas(s), ContainsMCPFile)
 }
 
 // IsOmittable checks if a schema property has the go.probo.inc/mcpgen/omittable annotation set to true.

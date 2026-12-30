@@ -8,6 +8,7 @@ import (
 	"go/format"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"text/template"
@@ -240,7 +241,66 @@ func (g *Generator) loadSchemas() error {
 	return nil
 }
 
+const componentRefPrefix = "#/components/schemas/"
+
+// resolveAllRefs returns a self-contained copy of s: component references are
+// inlined, except those to recursive components, which point to $defs.
 func (g *Generator) resolveAllRefs(s *config.Schema) (*config.Schema, error) {
+	if _, err := schema.GetMCPFile(s); err != nil {
+		return nil, err
+	}
+
+	// The root is always inlined because MCP requires it to have a type.
+	if config.IsSchemaRef(s) && s.Ref[0] == '#' {
+		resolved, err := g.spec.ResolveSchemaRef(s.Ref)
+		if err != nil {
+			return nil, err
+		}
+		s = resolved
+	}
+
+	defs := make(map[string]*config.Schema)
+	result, err := g.inlineRefs(s, defs)
+	if err != nil {
+		return nil, err
+	}
+	if len(defs) > 0 {
+		result.Defs = defs
+	}
+
+	return result, nil
+}
+
+// isRecursiveRef reports whether the component that ref points to can reach
+// itself through references.
+func (g *Generator) isRecursiveRef(ref string) bool {
+	visited := make(map[string]bool)
+
+	var reaches func(s *config.Schema) bool
+	reaches = func(s *config.Schema) bool {
+		if s == nil {
+			return false
+		}
+		if s.Ref != "" {
+			if s.Ref == ref {
+				return true
+			}
+			if visited[s.Ref] {
+				return false
+			}
+			visited[s.Ref] = true
+			// Broken references are reported when they are inlined.
+			resolved, err := g.spec.ResolveSchemaRef(s.Ref)
+			return err == nil && reaches(resolved)
+		}
+		return slices.ContainsFunc(schema.SubSchemas(s), reaches)
+	}
+
+	resolved, err := g.spec.ResolveSchemaRef(ref)
+	return err == nil && reaches(resolved)
+}
+
+func (g *Generator) inlineRefs(s *config.Schema, defs map[string]*config.Schema) (*config.Schema, error) {
 	if s == nil {
 		return nil, nil
 	}
@@ -255,7 +315,20 @@ func (g *Generator) resolveAllRefs(s *config.Schema) (*config.Schema, error) {
 			if err != nil {
 				return nil, err
 			}
-			return g.resolveAllRefs(resolved)
+			if !g.isRecursiveRef(s.Ref) {
+				return g.inlineRefs(resolved, defs)
+			}
+
+			name := strings.TrimPrefix(s.Ref, componentRefPrefix)
+			if _, ok := defs[name]; !ok {
+				defs[name] = nil // Stops the recursion while the definition is built.
+				definition, err := g.inlineRefs(resolved, defs)
+				if err != nil {
+					return nil, err
+				}
+				defs[name] = definition
+			}
+			return &config.Schema{Ref: "#/$defs/" + name}, nil
 		}
 		return s, nil
 	}
@@ -303,7 +376,7 @@ func (g *Generator) resolveAllRefs(s *config.Schema) (*config.Schema, error) {
 		sort.Strings(propNames)
 		for _, key := range propNames {
 			propSchema := s.Properties[key]
-			resolvedProp, err := g.resolveAllRefs(propSchema)
+			resolvedProp, err := g.inlineRefs(propSchema, defs)
 			if err != nil {
 				return nil, fmt.Errorf("failed to resolve property %s: %w", key, err)
 			}
@@ -312,7 +385,7 @@ func (g *Generator) resolveAllRefs(s *config.Schema) (*config.Schema, error) {
 	}
 
 	if s.Items != nil {
-		resolvedItems, err := g.resolveAllRefs(s.Items)
+		resolvedItems, err := g.inlineRefs(s.Items, defs)
 		if err != nil {
 			return nil, fmt.Errorf("failed to resolve items: %w", err)
 		}
@@ -322,7 +395,7 @@ func (g *Generator) resolveAllRefs(s *config.Schema) (*config.Schema, error) {
 	if len(s.AnyOf) > 0 {
 		result.AnyOf = make([]*config.Schema, len(s.AnyOf))
 		for i, schema := range s.AnyOf {
-			resolvedSchema, err := g.resolveAllRefs(schema)
+			resolvedSchema, err := g.inlineRefs(schema, defs)
 			if err != nil {
 				return nil, fmt.Errorf("failed to resolve anyOf[%d]: %w", i, err)
 			}
@@ -333,7 +406,7 @@ func (g *Generator) resolveAllRefs(s *config.Schema) (*config.Schema, error) {
 	if len(s.AllOf) > 0 {
 		result.AllOf = make([]*config.Schema, len(s.AllOf))
 		for i, schema := range s.AllOf {
-			resolvedSchema, err := g.resolveAllRefs(schema)
+			resolvedSchema, err := g.inlineRefs(schema, defs)
 			if err != nil {
 				return nil, fmt.Errorf("failed to resolve allOf[%d]: %w", i, err)
 			}
@@ -344,7 +417,7 @@ func (g *Generator) resolveAllRefs(s *config.Schema) (*config.Schema, error) {
 	if len(s.OneOf) > 0 {
 		result.OneOf = make([]*config.Schema, len(s.OneOf))
 		for i, schema := range s.OneOf {
-			resolvedSchema, err := g.resolveAllRefs(schema)
+			resolvedSchema, err := g.inlineRefs(schema, defs)
 			if err != nil {
 				return nil, fmt.Errorf("failed to resolve oneOf[%d]: %w", i, err)
 			}
@@ -353,7 +426,7 @@ func (g *Generator) resolveAllRefs(s *config.Schema) (*config.Schema, error) {
 	}
 
 	if s.Not != nil {
-		resolvedNot, err := g.resolveAllRefs(s.Not)
+		resolvedNot, err := g.inlineRefs(s.Not, defs)
 		if err != nil {
 			return nil, fmt.Errorf("failed to resolve not: %w", err)
 		}
@@ -361,7 +434,7 @@ func (g *Generator) resolveAllRefs(s *config.Schema) (*config.Schema, error) {
 	}
 
 	if s.AdditionalProperties != nil {
-		resolvedAdditional, err := g.resolveAllRefs(s.AdditionalProperties)
+		resolvedAdditional, err := g.inlineRefs(s.AdditionalProperties, defs)
 		if err != nil {
 			return nil, fmt.Errorf("failed to resolve additionalProperties: %w", err)
 		}
@@ -378,7 +451,7 @@ func (g *Generator) resolveAllRefs(s *config.Schema) (*config.Schema, error) {
 		sort.Strings(patterns)
 		for _, pattern := range patterns {
 			patternSchema := s.PatternProperties[pattern]
-			resolvedPattern, err := g.resolveAllRefs(patternSchema)
+			resolvedPattern, err := g.inlineRefs(patternSchema, defs)
 			if err != nil {
 				return nil, fmt.Errorf("failed to resolve patternProperties[%s]: %w", pattern, err)
 			}
@@ -1275,6 +1348,16 @@ func extractGoTypeAnnotation(s *config.Schema) string {
 	return ""
 }
 
+// stdPackages maps the package names accepted without their full import path,
+// such as json.RawMessage, to that path.
+var stdPackages = map[string]string{
+	"big":   "math/big",
+	"json":  "encoding/json",
+	"netip": "net/netip",
+	"sql":   "database/sql",
+	"url":   "net/url",
+}
+
 func parseTypeMapping(modelStr string) *CustomTypeMapping {
 	mapping := &CustomTypeMapping{
 		GoType: modelStr,
@@ -1298,6 +1381,9 @@ func parseTypeMapping(modelStr string) *CustomTypeMapping {
 		parts := strings.Split(modelStr, ".")
 		if len(parts) == 2 {
 			mapping.ImportPath = parts[0]
+			if importPath, ok := stdPackages[parts[0]]; ok {
+				mapping.ImportPath = importPath
+			}
 			mapping.GoType = modelStr
 		}
 	}

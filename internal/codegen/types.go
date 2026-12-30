@@ -3,6 +3,7 @@ package codegen
 import (
 	"fmt"
 	"go/format"
+	"slices"
 	"sort"
 	"strings"
 
@@ -157,7 +158,7 @@ func (g *TypeGenerator) Generate(packageName string) ([]byte, error) {
 }
 
 func (g *TypeGenerator) generateType(name string, s *schema.Schema, depth int) (string, error) {
-	if nullable, baseType := isNullableType(s); nullable && len(s.Types) > 0 && baseType.Type == "object" {
+	if nullable, baseType := isNullableType(s); nullable && len(s.Types) > 0 {
 		s = baseType
 	}
 
@@ -312,19 +313,13 @@ func isNullableType(s *schema.Schema) (bool, *schema.Schema) {
 		}
 
 		if hasNull && otherType != "" && len(s.Types) == 2 {
-			if otherType == "object" {
-				// Keep the properties so that a struct is generated.
-				objectSchema := *s
-				objectSchema.Type = otherType
-				objectSchema.Types = nil
-				return true, &objectSchema
-			}
-
-			syntheticSchema := &schema.Schema{
-				Type:   otherType,
-				Format: s.Format,
-			}
-			return true, syntheticSchema
+			// Keep the other keywords so that structs, enums and typed
+			// slices are generated as for the non-nullable schema.
+			baseSchema := *s
+			baseSchema.Type = otherType
+			baseSchema.Types = nil
+			baseSchema.Enum = slices.DeleteFunc(slices.Clone(s.Enum), func(value any) bool { return value == nil })
+			return true, &baseSchema
 		}
 	}
 
@@ -501,17 +496,25 @@ func (g *TypeGenerator) generateEnum(enumTypeName string, s *schema.Schema) (str
 	buf.WriteString(fmt.Sprintf("type %s string\n\n", enumTypeName))
 
 	buf.WriteString("const (\n")
-	var enumValues []string
-	for i, enumValue := range s.Enum {
+	var constNames []string
+	seenValues := make(map[string]bool)
+	for _, enumValue := range s.Enum {
 		strValue := fmt.Sprintf("%v", enumValue)
-		enumValues = append(enumValues, strValue)
-		constName := toEnumConstName(enumTypeName, strValue)
-
-		if i == 0 {
-			buf.WriteString(fmt.Sprintf("\t%s %s = %q\n", constName, enumTypeName, strValue))
-		} else {
-			buf.WriteString(fmt.Sprintf("\t%s %s = %q\n", constName, enumTypeName, strValue))
+		if seenValues[strValue] {
+			continue
 		}
+		seenValues[strValue] = true
+
+		// Values such as "a-b" and "a_b" map to the same identifier: number
+		// the later ones.
+		baseName := toEnumConstName(enumTypeName, strValue)
+		constName := baseName
+		for i := 2; slices.Contains(constNames, constName); i++ {
+			constName = fmt.Sprintf("%s_%d", baseName, i)
+		}
+		constNames = append(constNames, constName)
+
+		buf.WriteString(fmt.Sprintf("\t%s %s = %q\n", constName, enumTypeName, strValue))
 	}
 	buf.WriteString(")\n\n")
 
@@ -519,8 +522,7 @@ func (g *TypeGenerator) generateEnum(enumTypeName string, s *schema.Schema) (str
 	buf.WriteString(fmt.Sprintf("// IsValid returns true if the %s value is valid\n", enumTypeName))
 	buf.WriteString(fmt.Sprintf("func (e %s) IsValid() bool {\n", enumTypeName))
 	buf.WriteString("\tswitch e {\n")
-	for _, strValue := range enumValues {
-		constName := toEnumConstName(enumTypeName, strValue)
+	for _, constName := range constNames {
 		buf.WriteString(fmt.Sprintf("\tcase %s:\n\t\treturn true\n", constName))
 	}
 	buf.WriteString("\t}\n")
