@@ -1,0 +1,109 @@
+info:
+  title: e2e
+  version: 1.2.3
+
+components:
+  schemas:
+    Node:
+      type: object
+      properties:
+        name: { type: string }
+        children:
+          type: array
+          items: { $ref: "#/components/schemas/Node" }
+      required: [name]
+
+    Raw:
+      type: object
+      go.probo.inc/mcpgen/type: json.RawMessage
+
+    Status:
+      type: string
+      enum: [active, archived]
+
+    File:
+      type: object
+      go.probo.inc/mcpgen/type: example.com/e2e/files.FileInput
+      x-mcp-file:
+        accept: [application/pdf]
+        maxSize: 1024
+      properties:
+        id: { type: string, minLength: 1, maxLength: 128 }
+        mimeType: { type: string }
+        size: { type: integer, minimum: 0 }
+        digest:
+          type: object
+          properties:
+            algorithm: { const: sha-256 }
+            value: { type: string }
+          required: [algorithm, value]
+      required: [id, mimeType, size]
+
+tools:
+  - name: upload
+    title: Upload
+    description: |-
+      Upload a "file", e.g. `a.pdf`
+      matching ^\d+$
+    hints: { readonly: true, idempotent: true }
+    inputSchema:
+      type: object
+      properties:
+        file: { $ref: "#/components/schemas/File" }
+        cover:
+          type: ["null", object]
+          go.probo.inc/mcpgen/type: example.com/e2e/files.FileInput
+          x-mcp-file: {}
+          properties:
+            id: { type: string }
+        meta:
+          type: [object, "null"]
+          properties:
+            folder: { type: string }
+          required: [folder]
+        status: { $ref: "#/components/schemas/Status" }
+        note:
+          type: [string, "null"]
+          go.probo.inc/mcpgen/omittable: true
+        tree: { $ref: "#/components/schemas/Node" }
+        raw: { $ref: "#/components/schemas/Raw" }
+        tags:
+          description: Tags, e.g. `a`
+          type: [array, "null"]
+          items: { type: string }
+        mode:
+          type: ["null", string]
+          enum: [read-only, read_only, null]
+      required: [file]
+    outputSchema:
+      type: object
+      properties:
+        id: { type: string }
+        folder: { type: string }
+        hasCover: { type: boolean }
+        note: { type: string }
+        extra: { type: string }
+      required: [id, folder, hasCover, note]
+
+  - name: crash
+    description: Always panics
+    inputSchema:
+      type: object
+
+resources:
+  - name: readme
+    uri: file:///readme
+    description: The readme
+    mimeType: text/plain
+  - name: user
+    uriTemplate: users://{id}
+    description: A user
+    mimeType: application/json
+
+prompts:
+  - name: help
+    description: Get help
+    arguments:
+      - { name: topic, description: The topic, required: true }
+  - name: about
+    description: No arguments

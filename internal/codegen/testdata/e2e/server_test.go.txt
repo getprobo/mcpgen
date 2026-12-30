@@ -1,0 +1,188 @@
+package generated_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"example.com/e2e/generated"
+	"example.com/e2e/generated/server"
+	"example.com/e2e/generated/types"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	mcputil "go.probo.inc/mcpgen/mcp"
+)
+
+// resolver overrides some of the generated stubs.
+type resolver struct{ *generated.Resolver }
+
+func (resolver) UploadTool(_ context.Context, _ *mcp.CallToolRequest, in *types.UploadInput) (*mcp.CallToolResult, types.UploadOutput, error) {
+	out := types.UploadOutput{ID: in.File.ID, HasCover: in.Cover != nil, Note: "unset"}
+	if in.Meta != nil {
+		out.Folder = in.Meta.Folder
+	}
+	if in.Note.IsNull() {
+		out.Note = "null"
+	} else if in.Note.IsSet() {
+		out.Note = *in.Note.ValueOrZero()
+	}
+	var extra []string
+	if in.Tree != nil {
+		extra = append(extra, in.Tree.Children[0].Children[0].Name)
+	}
+	if in.Raw != nil {
+		extra = append(extra, string(*in.Raw))
+	}
+	if in.Tags != nil {
+		extra = append(extra, *in.Tags...)
+	}
+	if in.Mode != nil && *in.Mode == types.UploadInputModeReadOnly_2 {
+		extra = append(extra, "second mode")
+	}
+	if len(extra) > 0 {
+		joined := strings.Join(extra, "|")
+		out.Extra = &joined
+	}
+	return nil, out, nil
+}
+
+func (resolver) CrashTool(context.Context, *mcp.CallToolRequest, *types.CrashInput) (*mcp.CallToolResult, map[string]any, error) {
+	panic("secret")
+}
+
+func (resolver) UserResource(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+	return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: req.Params.URI, Text: "bob"}}}, nil
+}
+
+func (resolver) HelpPrompt(_ context.Context, _ *mcp.GetPromptRequest, args types.HelpArgs) (*mcp.GetPromptResult, error) {
+	return &mcp.GetPromptResult{Description: "help on " + args.Topic}, nil
+}
+
+func connect(t *testing.T) *mcp.ClientSession {
+	t.Helper()
+	srv := server.New(resolver{generated.NewResolver()}, mcputil.WithRecoverFunc(
+		func(context.Context, any) error { return errors.New("recovered") },
+	))
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	if _, err := srv.Connect(t.Context(), serverTransport, nil); err != nil {
+		t.Fatal(err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "c", Version: "1"}, nil).Connect(t.Context(), clientTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	return session
+}
+
+func resultJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestListTools(t *testing.T) {
+	res, err := connect(t).ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Tools) != 2 {
+		t.Fatalf("got %d tools, want 2", len(res.Tools))
+	}
+	upload := res.Tools[1]
+	if upload.Name != "upload" || upload.Title != "Upload" || !upload.Annotations.ReadOnlyHint || !upload.Annotations.IdempotentHint || *upload.Annotations.DestructiveHint {
+		t.Errorf("unexpected tool: %s", resultJSON(t, upload))
+	}
+	if want := "Upload a \"file\", e.g. `a.pdf`\nmatching ^\\d+$"; upload.Description != want {
+		t.Errorf("got description %q, want %q", upload.Description, want)
+	}
+	schema := resultJSON(t, upload.InputSchema)
+	for _, want := range []string{`"accept":["application/pdf"]`, `"maxSize":1024`, `"const":"sha-256"`} {
+		if !strings.Contains(schema, want) {
+			t.Errorf("input schema lacks %s: %s", want, schema)
+		}
+	}
+	if strings.Contains(schema, "go.probo.inc") {
+		t.Errorf("generator annotation leaked: %s", schema)
+	}
+}
+
+func TestCallTool(t *testing.T) {
+	const file = `"file": {"id": "f1", "mimeType": "application/pdf", "size": 3}`
+	session := connect(t)
+
+	tests := []struct {
+		name, args, want string
+		isError          bool
+	}{
+		{name: "minimal", args: `{` + file + `}`, want: `{"folder":"","hasCover":false,"id":"f1","note":"unset"}`},
+		{name: "nulls", args: `{` + file + `, "cover": null, "meta": null, "note": null}`, want: `{"folder":"","hasCover":false,"id":"f1","note":"null"}`},
+		{name: "values", args: `{` + file + `, "cover": {"id": "c"}, "meta": {"folder": "docs"}, "note": "hi", "status": "active"}`, want: `{"folder":"docs","hasCover":true,"id":"f1","note":"hi"}`},
+		{name: "typed values", args: `{` + file + `, "tree": {"name": "a", "children": [{"name": "b", "children": [{"name": "c"}]}]}, "raw": {"k":1}, "tags": ["x", "y"], "mode": "read_only"}`, want: `{"extra":"c|{\"k\":1}|x|y|second mode","folder":"","hasCover":false,"id":"f1","note":"unset"}`},
+		{name: "more nulls", args: `{` + file + `, "tags": null, "mode": null}`, want: `{"folder":"","hasCover":false,"id":"f1","note":"unset"}`},
+		{name: "invalid nested node", args: `{` + file + `, "tree": {"name": "a", "children": [{"name": "b", "children": [{}]}]}}`, isError: true},
+		{name: "missing file", args: `{}`, isError: true},
+		{name: "wrong digest algorithm", args: `{"file": {"id": "f1", "mimeType": "a/b", "size": 3, "digest": {"algorithm": "md5", "value": "x"}}}`, isError: true},
+		{name: "invalid enum", args: `{` + file + `, "status": "nope"}`, isError: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "upload", Arguments: json.RawMessage(tt.args)})
+			if tt.isError {
+				if err == nil && !res.IsError {
+					t.Fatalf("expected an error, got %s", resultJSON(t, res))
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := resultJSON(t, res.StructuredContent); got != tt.want {
+				t.Errorf("got %s, want %s (%s)", got, tt.want, resultJSON(t, res))
+			}
+		})
+	}
+}
+
+func TestPanicIsRecovered(t *testing.T) {
+	res, err := connect(t).CallTool(t.Context(), &mcp.CallToolParams{Name: "crash", Arguments: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resultJSON(t, res); !res.IsError || !strings.Contains(got, "recovered") || strings.Contains(got, "secret") {
+		t.Errorf("unexpected result: %s", got)
+	}
+}
+
+func TestResources(t *testing.T) {
+	session := connect(t)
+	res, err := session.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: "users://1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Contents[0].Text != "bob" {
+		t.Errorf("unexpected contents: %s", resultJSON(t, res))
+	}
+	if _, err := session.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: "file:///readme"}); err == nil || !strings.Contains(err.Error(), "readme not implemented") {
+		t.Errorf("stub should report not implemented, got %v", err)
+	}
+}
+
+func TestPrompts(t *testing.T) {
+	session := connect(t)
+	res, err := session.GetPrompt(t.Context(), &mcp.GetPromptParams{Name: "help", Arguments: map[string]string{"topic": "go"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Description != "help on go" {
+		t.Errorf("unexpected description %q", res.Description)
+	}
+	if _, err := session.GetPrompt(t.Context(), &mcp.GetPromptParams{Name: "about"}); err == nil || !strings.Contains(err.Error(), "about not implemented") {
+		t.Errorf("stub should report not implemented, got %v", err)
+	}
+}
