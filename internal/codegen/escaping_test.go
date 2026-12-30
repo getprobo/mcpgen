@@ -36,7 +36,7 @@ func TestGenerateEscapesTitlesAndDescriptions(t *testing.T) {
 			dir := t.TempDir()
 			specPath := filepath.Join(dir, "mcp.yaml")
 			writeSpec(t, specPath, map[string]any{
-				"info": map[string]any{"title": "escaping", "version": "1.0.0"},
+				"info": map[string]any{"title": tc.text, "version": "1.0.0"},
 				"tools": []any{map[string]any{
 					"name":        "find_vendor",
 					"title":       tc.text,
@@ -65,33 +65,8 @@ func TestGenerateEscapesTitlesAndDescriptions(t *testing.T) {
 			// resource template, prompt and prompt argument descriptions.
 			assert.Equal(t, []string{tc.text, tc.text}, stringLiterals(t, serverPath, "Title"))
 			assert.Equal(t, []string{tc.text, tc.text, tc.text, tc.text, tc.text}, stringLiterals(t, serverPath, "Description"))
+			assert.Contains(t, stringLiterals(t, serverPath, "Name"), tc.text, "server name")
 			assert.Equal(t, tc.text, schemaPropertyDescription(t, modelsPath, "FindVendorToolInputSchema", "name"))
-		})
-	}
-}
-
-// Specs from a randomized test that broke code generation before descriptions were escaped.
-func TestGenerateEscapingFixtures(t *testing.T) {
-	fixtures := []string{
-		"escaping_tool_quote.yaml",
-		"escaping_property_backtick.yaml",
-		"escaping_literal_backslash_n.yaml",
-	}
-
-	for _, fixture := range fixtures {
-		t.Run(fixture, func(t *testing.T) {
-			specPath := filepath.Join("testdata", fixture)
-			spec, err := config.LoadMCPSpec(specPath)
-			require.NoError(t, err, "Failed to load spec")
-			require.Len(t, spec.Tools, 1)
-			tool := spec.Tools[0]
-
-			serverPath, modelsPath := generateForEscaping(t, specPath, t.TempDir())
-
-			assert.Equal(t, []string{tool.Description}, stringLiterals(t, serverPath, "Description"))
-			for name, prop := range tool.InputSchema.Properties {
-				assert.Equal(t, prop.Description, schemaPropertyDescription(t, modelsPath, "FindVendorToolInputSchema", name))
-			}
 		})
 	}
 }

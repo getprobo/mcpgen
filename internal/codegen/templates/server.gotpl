@@ -41,8 +41,8 @@ func New(resolver ResolverInterface, opts ...mcputil.Option) *mcp.Server {
 
 	server := mcp.NewServer(
 		&mcp.Implementation{
-			Name:    "{{.ServerName}}",
-			Version: "{{.ServerVersion}}",
+			Name:    {{printf "%q" .ServerName}},
+			Version: {{printf "%q" .ServerVersion}},
 		},
 		o.ServerOptions,
 	)
@@ -64,7 +64,7 @@ func registerToolHandlers(server *mcp.Server, resolver ResolverInterface, opts *
 	mcp.AddTool(
 		server,
 		&mcp.Tool{
-			Name:        "{{.Name}}",
+			Name:        {{printf "%q" .Name}},
 			{{- if .Title}}
 			Title:       {{printf "%q" .Title}},
 			{{- end}}
@@ -109,11 +109,11 @@ func registerResourceHandlers(server *mcp.Server, resolver ResolverInterface) {
 	{{- if .URI}}
 	server.AddResource(
 		&mcp.Resource{
-			URI:         "{{.URI}}",
-			Name:        "{{.Name}}",
+			URI:         {{printf "%q" .URI}},
+			Name:        {{printf "%q" .Name}},
 			Description: {{printf "%q" .Description}},
 			{{- if .MimeType}}
-			MIMEType:    "{{.MimeType}}",
+			MIMEType:    {{printf "%q" .MimeType}},
 			{{- end}}
 		},
 		resolver.{{.HandlerName}}Resource,
@@ -122,11 +122,11 @@ func registerResourceHandlers(server *mcp.Server, resolver ResolverInterface) {
 	{{- else if .URITemplate}}
 	server.AddResourceTemplate(
 		&mcp.ResourceTemplate{
-			URITemplate: "{{.URITemplate}}",
-			Name:        "{{.Name}}",
+			URITemplate: {{printf "%q" .URITemplate}},
+			Name:        {{printf "%q" .Name}},
 			Description: {{printf "%q" .Description}},
 			{{- if .MimeType}}
-			MIMEType:    "{{.MimeType}}",
+			MIMEType:    {{printf "%q" .MimeType}},
 			{{- end}}
 		},
 		resolver.{{.HandlerName}}Resource,
@@ -144,13 +144,13 @@ func registerPromptHandlers(server *mcp.Server, resolver ResolverInterface) {
 	mcputil.AddPrompt(
 		server,
 		&mcp.Prompt{
-			Name:        "{{.Name}}",
+			Name:        {{printf "%q" .Name}},
 			Description: {{printf "%q" .Description}},
 			{{- if .Arguments}}
 			Arguments: []*mcp.PromptArgument{
 				{{- range .Arguments}}
 				{
-					Name:        "{{.Name}}",
+					Name:        {{printf "%q" .Name}},
 					Description: {{printf "%q" .Description}},
 					Required:    {{.Required}},
 				},
