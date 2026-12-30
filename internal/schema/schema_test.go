@@ -2,8 +2,10 @@ package schema
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -251,4 +253,45 @@ func TestIsOmittable(t *testing.T) {
 	assert.False(t, IsOmittable(&Schema{Extra: map[string]any{keyword: false}}))
 	assert.False(t, IsOmittable(&Schema{Extra: map[string]any{keyword: "true"}}))
 	assert.True(t, IsOmittable(&Schema{Extra: map[string]any{keyword: true}}))
+}
+
+// Every field of Schema that holds subschemas must be mapped: a missing one would
+// be published without resolving its references.
+func TestMapSubSchemasCoversAllFields(t *testing.T) {
+	schemaType := reflect.TypeFor[Schema]()
+	for i := range schemaType.NumField() {
+		field := schemaType.Field(i)
+		if !field.IsExported() {
+			continue
+		}
+
+		child := &Schema{Title: "before"}
+		var value any
+		switch reflect.New(field.Type).Elem().Interface().(type) {
+		case *Schema:
+			value = child
+		case []*Schema:
+			value = []*Schema{child}
+		case map[string]*Schema:
+			value = map[string]*Schema{"a": child}
+		default:
+			continue
+		}
+
+		t.Run(field.Name, func(t *testing.T) {
+			original := &Schema{}
+			reflect.ValueOf(original).Elem().Field(i).Set(reflect.ValueOf(value))
+			assert.Equal(t, []*Schema{child}, SubSchemas(original))
+
+			mapped := *original
+			require.NoError(t, MapSubSchemas(&mapped, func(string, *Schema) (*Schema, error) {
+				return &Schema{Title: "after"}, nil
+			}))
+			assert.Equal(t, "after", SubSchemas(&mapped)[0].Title)
+			assert.Same(t, child, SubSchemas(original)[0], "the original must not change")
+
+			err := errors.New("nope")
+			require.ErrorIs(t, MapSubSchemas(&mapped, func(string, *Schema) (*Schema, error) { return nil, err }), err)
+		})
+	}
 }

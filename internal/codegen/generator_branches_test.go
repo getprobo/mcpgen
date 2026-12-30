@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -197,14 +198,20 @@ func TestResolveAllRefsPreservesKeywords(t *testing.T) {
 		"required": ["str"], "minProperties": 1, "maxProperties": 9,
 		"properties": {
 			"str": {"type": "string", "format": "email", "pattern": "^a", "minLength": 1, "maxLength": 5, "enum": ["a", "b"]},
-			"num": {"type": "number", "minimum": 1, "maximum": 9, "exclusiveMinimum": 0, "exclusiveMaximum": 10},
-			"arr": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3, "uniqueItems": true},
+			"num": {"type": "number", "minimum": 1, "maximum": 9, "exclusiveMinimum": 0, "exclusiveMaximum": 10, "multipleOf": 2},
+			"arr": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3, "uniqueItems": true, "prefixItems": [{"type": "string"}], "contains": {"const": "a"}, "minContains": 1, "maxContains": 2, "unevaluatedItems": {"type": "string"}},
 			"const": {"const": "x"},
 			"nullable": {"type": ["string", "null"]},
 			"not": {"not": {"type": "null"}}
 		},
 		"patternProperties": {"^x": {"type": "string"}},
-		"additionalProperties": {"type": "integer"}
+		"additionalProperties": {"type": "integer"},
+		"examples": [{"str": "a"}],
+		"if": {"required": ["num"]}, "then": {"required": ["arr"]}, "else": {"required": ["const"]},
+		"dependentRequired": {"num": ["arr"]},
+		"dependentSchemas": {"num": {"minProperties": 2}},
+		"propertyNames": {"maxLength": 9},
+		"unevaluatedProperties": {"type": "string"}
 	}`
 
 	resolved, err := New(&config.Config{}, &config.MCPSpec{}).resolveAllRefs(parseSchema(t, schemaJSON))
@@ -492,4 +499,124 @@ func TestNullableTypeArrayKeepsKeywords(t *testing.T) {
 	assert.Regexp(t, `Nothing\s+\*string\s`, string(code))
 	assert.Contains(t, string(code), "type Level string")
 	assert.NotContains(t, string(code), "<nil>")
+}
+
+func TestResolveAllRefsSiblings(t *testing.T) {
+	gen := New(&config.Config{}, &config.MCPSpec{Components: config.Components{Schemas: map[string]*config.Schema{
+		"Name":  parseSchema(t, `{"type": "string", "description": "A name", "minLength": 1}`),
+		"Node":  parseSchema(t, `{"type": "object", "if": {"properties": {"next": {"$ref": "#/components/schemas/Node"}}}}`),
+		"Input": parseSchema(t, `{"type": "object", "minProperties": 1}`),
+		"Old":   parseSchema(t, `{"$schema": "http://json-schema.org/draft-07/schema#", "type": "object", "dependencies": {"a": ["b"]}}`),
+	}}})
+
+	for name, tt := range map[string]struct{ schema, want string }{
+		"annotations override": {
+			`{"properties": {"n": {"$ref": "#/components/schemas/Name", "description": "Yours"}}}`,
+			`{"properties": {"n": {"type": "string", "description": "Yours", "minLength": 1}}}`,
+		},
+		"constraints add up": {
+			`{"properties": {"n": {"$ref": "#/components/schemas/Name", "minLength": 0, "maxLength": 5}}}`,
+			`{"properties": {"n": {"type": "string", "minLength": 0, "maxLength": 5, "allOf": [{"type": "string", "description": "A name", "minLength": 1}]}}}`,
+		},
+		"root keeps a type": {
+			`{"$ref": "#/components/schemas/Input", "maxProperties": 2}`,
+			`{"type": "object", "maxProperties": 2, "allOf": [{"type": "object", "minProperties": 1}]}`,
+		},
+		"recursive through a conditional": {
+			`{"properties": {"n": {"$ref": "#/components/schemas/Node", "description": "First"}}}`,
+			`{"properties": {"n": {"$ref": "#/$defs/Node", "description": "First"}},
+			  "$defs": {"Node": {"type": "object", "if": {"properties": {"next": {"$ref": "#/$defs/Node"}}}}}}`,
+		},
+		"identifiers are removed": {
+			`{"$id": "https://example.com/a", "$anchor": "x", "$comment": "internal", "type": "object"}`,
+			`{"type": "object"}`,
+		},
+		"draft-07 is kept": {
+			`{"$ref": "#/components/schemas/Old"}`,
+			`{"$schema": "http://json-schema.org/draft-07/schema#", "type": "object", "dependencies": {"a": ["b"]}}`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resolved, err := gen.resolveAllRefs(parseSchema(t, tt.schema))
+			require.NoError(t, err)
+			got, err := json.Marshal(resolved)
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.want, string(got))
+		})
+	}
+
+	_, err := gen.resolveAllRefs(parseSchema(t, `{"items": {"$dynamicRef": "#x"}}`))
+	require.ErrorContains(t, err, "$dynamicRef is not supported")
+}
+
+func TestUpdateResolverNeverLosesUserCode(t *testing.T) {
+	output := t.TempDir()
+	path := filepath.Join(output, "schema.resolvers.go")
+	read := func() string {
+		content, err := os.ReadFile(path)
+		require.NoError(t, err)
+		return string(content)
+	}
+	generate := func(tools ...string) {
+		t.Helper()
+		spec := &config.MCPSpec{}
+		for _, name := range tools {
+			spec.Tools = append(spec.Tools, config.Tool{Name: name, InputSchema: &config.Schema{Type: "object"}})
+		}
+		require.NoError(t, New(newTestConfig(output), spec).Generate())
+	}
+
+	require.NoError(t, os.WriteFile(path, []byte(`package generated
+
+func (r *Resolver) ATool(ctx context.Context, req *mcp.CallToolRequest, input *types.AInput) (*mcp.CallToolResult, map[string]any, error) {
+	return nil, nil, nil
+}
+
+// BTool has a doc comment.
+func (r *Resolver) BTool(ctx context.Context, req *mcp.CallToolRequest, input *types.BInput) (*mcp.CallToolResult, map[string]any, error) {
+	// An important comment.
+
+	return nil, nil, nil
+} // The end.
+
+// helper is documented.
+func (r *Resolver) helper(req *mcp.CallToolRequest) string { return "h" }
+
+func (r *Resolver) ParseTool(name string) (string, error) { return name, nil }
+`), 0o644))
+
+	generate("a")
+	updated := read()
+	assert.NotContains(t, updated, "\nfunc (r *Resolver) BTool", "the handler refers to a type that is gone")
+	for _, want := range []string{
+		"// Orphaned: BTool\n", "// // BTool has a doc comment.\n", "// func (r *Resolver) BTool(",
+		"An important comment.", "// } // The end.\n", "\n// helper is documented.\nfunc (r *Resolver) helper(", "\nfunc (r *Resolver) ParseTool(",
+	} {
+		assert.Contains(t, updated, want)
+	}
+	assert.NotContains(t, updated, "Orphaned: helper")
+	assert.NotContains(t, updated, "Orphaned: ParseTool")
+
+	generate("a")
+	assert.Equal(t, updated, read(), "a second run must not change anything")
+
+	// The user appends code after the orphaned section, then changes the spec.
+	require.NoError(t, os.WriteFile(path, []byte(updated+"\nfunc appended() string { return \"mine\" }\n"), 0o644))
+	generate("c")
+	updated = read()
+	for _, want := range []string{
+		"\nfunc appended() string { return \"mine\" }", "// Orphaned: ATool\n", "// Orphaned: BTool\n", "An important comment.",
+		"\nfunc (r *Resolver) CTool(", "\nfunc (r *Resolver) helper(",
+	} {
+		assert.Contains(t, updated, want)
+	}
+	assert.Equal(t, 1, strings.Count(updated, "// Orphaned Handlers\n"))
+	assert.Less(t, strings.Index(updated, ") CTool("), strings.Index(updated, "// Orphaned Handlers\n"))
+
+	// A tool that comes back gets a stub; its old code stays in the comments.
+	generate("b", "c")
+	updated = read()
+	assert.Contains(t, updated, "\nfunc (r *Resolver) BTool(")
+	assert.Contains(t, updated, "An important comment.")
+	assert.Contains(t, updated, "\nfunc appended()")
 }

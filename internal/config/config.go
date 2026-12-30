@@ -60,11 +60,13 @@ type Components struct {
 
 type Schema = jsonschema.Schema
 
+// ToolHints describes the behavior of a tool to clients. Destructive and
+// OpenWorld are pointers because MCP assumes they are true when they are absent.
 type ToolHints struct {
-	Readonly    bool `yaml:"readonly,omitempty" json:"readonly,omitempty"`
-	Destructive bool `yaml:"destructive,omitempty" json:"destructive,omitempty"`
-	Idempotent  bool `yaml:"idempotent,omitempty" json:"idempotent,omitempty"`
-	OpenWorld   bool `yaml:"openWorld,omitempty" json:"openWorld,omitempty"`
+	Readonly    bool  `yaml:"readonly,omitempty" json:"readonly,omitempty"`
+	Destructive *bool `yaml:"destructive,omitempty" json:"destructive,omitempty"`
+	Idempotent  bool  `yaml:"idempotent,omitempty" json:"idempotent,omitempty"`
+	OpenWorld   *bool `yaml:"openWorld,omitempty" json:"openWorld,omitempty"`
 }
 
 type Tool struct {

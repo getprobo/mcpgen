@@ -37,8 +37,8 @@ func New(resolver ResolverInterface, opts ...mcputil.Option) *mcp.Server {
 	)
 
 	registerToolHandlers(server, resolver, &o)
-	registerResourceHandlers(server, resolver)
-	registerPromptHandlers(server, resolver)
+	registerResourceHandlers(server, resolver, &o)
+	registerPromptHandlers(server, resolver, &o)
 
 	return server
 }
@@ -55,13 +55,12 @@ func registerToolHandlers(server *mcp.Server, resolver ResolverInterface, opts *
 				ReadOnlyHint:    false,
 				DestructiveHint: new(false),
 				IdempotentHint:  true,
-				OpenWorldHint:   new(false),
 			},
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, input *types.CalculateInput) (result *mcp.CallToolResult, output types.CalculateOutput, err error) {
 			defer func() {
 				if r := recover(); r != nil {
-					err = opts.RecoverFunc(ctx, r)
+					err = opts.Recover(ctx, r)
 				}
 			}()
 			return resolver.CalculateTool(ctx, req, input)
@@ -77,13 +76,12 @@ func registerToolHandlers(server *mcp.Server, resolver ResolverInterface, opts *
 				ReadOnlyHint:    false,
 				DestructiveHint: new(false),
 				IdempotentHint:  true,
-				OpenWorldHint:   new(false),
 			},
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, input *types.Calculate2Input) (result *mcp.CallToolResult, output map[string]any, err error) {
 			defer func() {
 				if r := recover(); r != nil {
-					err = opts.RecoverFunc(ctx, r)
+					err = opts.Recover(ctx, r)
 				}
 			}()
 			return resolver.Calculate2Tool(ctx, req, input)
@@ -100,13 +98,12 @@ func registerToolHandlers(server *mcp.Server, resolver ResolverInterface, opts *
 				ReadOnlyHint:    false,
 				DestructiveHint: new(false),
 				IdempotentHint:  false,
-				OpenWorldHint:   new(false),
 			},
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, input *types.CreateTaskInput) (result *mcp.CallToolResult, output types.CreateTaskOutput, err error) {
 			defer func() {
 				if r := recover(); r != nil {
-					err = opts.RecoverFunc(ctx, r)
+					err = opts.Recover(ctx, r)
 				}
 			}()
 			return resolver.CreateTaskTool(ctx, req, input)
@@ -119,16 +116,14 @@ func registerToolHandlers(server *mcp.Server, resolver ResolverInterface, opts *
 			Description: "Search for items",
 			InputSchema: types.SearchToolInputSchema,
 			Annotations: &mcp.ToolAnnotations{
-				ReadOnlyHint:    true,
-				DestructiveHint: new(false),
-				IdempotentHint:  true,
-				OpenWorldHint:   new(false),
+				ReadOnlyHint:   true,
+				IdempotentHint: true,
 			},
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, input *types.SearchInput) (result *mcp.CallToolResult, output map[string]any, err error) {
 			defer func() {
 				if r := recover(); r != nil {
-					err = opts.RecoverFunc(ctx, r)
+					err = opts.Recover(ctx, r)
 				}
 			}()
 			return resolver.SearchTool(ctx, req, input)
@@ -141,16 +136,14 @@ func registerToolHandlers(server *mcp.Server, resolver ResolverInterface, opts *
 			Description: "Get calculation history",
 			InputSchema: types.GetHistoryToolInputSchema,
 			Annotations: &mcp.ToolAnnotations{
-				ReadOnlyHint:    true,
-				DestructiveHint: new(false),
-				IdempotentHint:  true,
-				OpenWorldHint:   new(false),
+				ReadOnlyHint:   true,
+				IdempotentHint: true,
 			},
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, input *types.GetHistoryInput) (result *mcp.CallToolResult, output map[string]any, err error) {
 			defer func() {
 				if r := recover(); r != nil {
-					err = opts.RecoverFunc(ctx, r)
+					err = opts.Recover(ctx, r)
 				}
 			}()
 			return resolver.GetHistoryTool(ctx, req, input)
@@ -158,7 +151,7 @@ func registerToolHandlers(server *mcp.Server, resolver ResolverInterface, opts *
 	)
 }
 
-func registerResourceHandlers(server *mcp.Server, resolver ResolverInterface) {
+func registerResourceHandlers(server *mcp.Server, resolver ResolverInterface, opts *mcputil.Options) {
 	server.AddResource(
 		&mcp.Resource{
 			URI:         "docs://readme",
@@ -166,7 +159,14 @@ func registerResourceHandlers(server *mcp.Server, resolver ResolverInterface) {
 			Description: "Documentation for the demo server",
 			MIMEType:    "text/markdown",
 		},
-		resolver.DemoREADMEResource,
+		func(ctx context.Context, req *mcp.ReadResourceRequest) (result *mcp.ReadResourceResult, err error) {
+			defer func() {
+				if r := recover(); r != nil {
+					err = opts.Recover(ctx, r)
+				}
+			}()
+			return resolver.DemoREADMEResource(ctx, req)
+		},
 	)
 	server.AddResourceTemplate(
 		&mcp.ResourceTemplate{
@@ -175,7 +175,14 @@ func registerResourceHandlers(server *mcp.Server, resolver ResolverInterface) {
 			Description: "Get details for a specific task",
 			MIMEType:    "application/json",
 		},
-		resolver.TaskDetailsResource,
+		func(ctx context.Context, req *mcp.ReadResourceRequest) (result *mcp.ReadResourceResult, err error) {
+			defer func() {
+				if r := recover(); r != nil {
+					err = opts.Recover(ctx, r)
+				}
+			}()
+			return resolver.TaskDetailsResource(ctx, req)
+		},
 	)
 	server.AddResourceTemplate(
 		&mcp.ResourceTemplate{
@@ -184,11 +191,18 @@ func registerResourceHandlers(server *mcp.Server, resolver ResolverInterface) {
 			Description: "Get the last result for a specific operation",
 			MIMEType:    "application/json",
 		},
-		resolver.LastResultResource,
+		func(ctx context.Context, req *mcp.ReadResourceRequest) (result *mcp.ReadResourceResult, err error) {
+			defer func() {
+				if r := recover(); r != nil {
+					err = opts.Recover(ctx, r)
+				}
+			}()
+			return resolver.LastResultResource(ctx, req)
+		},
 	)
 }
 
-func registerPromptHandlers(server *mcp.Server, resolver ResolverInterface) {
+func registerPromptHandlers(server *mcp.Server, resolver ResolverInterface, opts *mcputil.Options) {
 	mcputil.AddPrompt(
 		server,
 		&mcp.Prompt{
@@ -207,7 +221,14 @@ func registerPromptHandlers(server *mcp.Server, resolver ResolverInterface) {
 				},
 			},
 		},
-		resolver.TaskHelpPrompt,
+		func(ctx context.Context, req *mcp.GetPromptRequest, args types.TaskHelpArgs) (result *mcp.GetPromptResult, err error) {
+			defer func() {
+				if r := recover(); r != nil {
+					err = opts.Recover(ctx, r)
+				}
+			}()
+			return resolver.TaskHelpPrompt(ctx, req, args)
+		},
 	)
 	mcputil.AddPrompt(
 		server,
@@ -222,6 +243,13 @@ func registerPromptHandlers(server *mcp.Server, resolver ResolverInterface) {
 				},
 			},
 		},
-		resolver.MathHelpPrompt,
+		func(ctx context.Context, req *mcp.GetPromptRequest, args types.MathHelpArgs) (result *mcp.GetPromptResult, err error) {
+			defer func() {
+				if r := recover(); r != nil {
+					err = opts.Recover(ctx, r)
+				}
+			}()
+			return resolver.MathHelpPrompt(ctx, req, args)
+		},
 	)
 }

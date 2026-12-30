@@ -61,3 +61,16 @@ func TestApplyOptions(t *testing.T) {
 		assert.Same(t, serverOpts, opts.ServerOptions)
 	})
 }
+
+func TestOptionsRecover(t *testing.T) {
+	custom := errors.New("custom")
+	opts := ApplyOptions([]Option{WithRecoverFunc(func(_ context.Context, r any) error {
+		if r == "nil" {
+			return nil
+		}
+		return custom
+	})})
+
+	assert.Equal(t, custom, opts.Recover(context.Background(), "boom"))
+	assert.EqualError(t, opts.Recover(context.Background(), "nil"), "internal system error")
+}

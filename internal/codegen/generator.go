@@ -8,6 +8,7 @@ import (
 	"go/format"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -118,8 +119,9 @@ func (g *Generator) loadSchemas() error {
 					if err != nil {
 						return fmt.Errorf("failed to resolve input schema ref for tool %s: %w", tool.Name, err)
 					}
-					resolvedSchema = resolved
-					g.typeGen.AddSchema(typeName, resolvedSchema)
+					// Keywords set next to the reference are kept.
+					resolvedSchema = tool.InputSchema
+					g.typeGen.AddSchema(typeName, resolved)
 				} else {
 					s, err := g.schemaLoader.Load(tool.InputSchema.Ref)
 					if err != nil {
@@ -158,8 +160,9 @@ func (g *Generator) loadSchemas() error {
 					if err != nil {
 						return fmt.Errorf("failed to resolve output schema ref for tool %s: %w", tool.Name, err)
 					}
-					resolvedSchema = resolved
-					g.typeGen.AddSchema(typeName, resolvedSchema)
+					// Keywords set next to the reference are kept.
+					resolvedSchema = tool.OutputSchema
+					g.typeGen.AddSchema(typeName, resolved)
 				} else {
 					s, err := g.schemaLoader.Load(tool.OutputSchema.Ref)
 					if err != nil {
@@ -246,23 +249,26 @@ const componentRefPrefix = "#/components/schemas/"
 // resolveAllRefs returns a self-contained copy of s: component references are
 // inlined, except those to recursive components, which point to $defs.
 func (g *Generator) resolveAllRefs(s *config.Schema) (*config.Schema, error) {
-	if _, err := schema.GetMCPFile(s); err != nil {
-		return nil, err
-	}
-
-	// The root is always inlined because MCP requires it to have a type.
-	if config.IsSchemaRef(s) && s.Ref[0] == '#' {
-		resolved, err := g.spec.ResolveSchemaRef(s.Ref)
-		if err != nil {
-			return nil, err
-		}
-		s = resolved
+	if s == nil {
+		return nil, nil
 	}
 
 	defs := make(map[string]*config.Schema)
-	result, err := g.inlineRefs(s, defs)
+	// The root is always inlined because MCP requires it to have a type.
+	result, err := g.inlineRefs(s, defs, true)
 	if err != nil {
 		return nil, err
+	}
+
+	draft := s.Schema
+	if config.IsSchemaRef(s) && s.Ref[0] == '#' {
+		if component, err := g.spec.ResolveSchemaRef(s.Ref); err == nil {
+			draft = component.Schema
+		}
+	}
+	if strings.Contains(draft, "draft-07") {
+		// The validator interprets some keywords differently in this draft.
+		result.Schema = draft
 	}
 	if len(defs) > 0 {
 		result.Defs = defs
@@ -281,17 +287,16 @@ func (g *Generator) isRecursiveRef(ref string) bool {
 		if s == nil {
 			return false
 		}
-		if s.Ref != "" {
-			if s.Ref == ref {
-				return true
-			}
-			if visited[s.Ref] {
-				return false
-			}
+		if s.Ref == ref {
+			return true
+		}
+		if s.Ref != "" && !visited[s.Ref] {
 			visited[s.Ref] = true
 			// Broken references are reported when they are inlined.
 			resolved, err := g.spec.ResolveSchemaRef(s.Ref)
-			return err == nil && reaches(resolved)
+			if err == nil && reaches(resolved) {
+				return true
+			}
 		}
 		return slices.ContainsFunc(schema.SubSchemas(s), reaches)
 	}
@@ -300,7 +305,9 @@ func (g *Generator) isRecursiveRef(ref string) bool {
 	return err == nil && reaches(resolved)
 }
 
-func (g *Generator) inlineRefs(s *config.Schema, defs map[string]*config.Schema) (*config.Schema, error) {
+// inlineRefs returns a copy of s without component references. Recursive
+// components are added to defs and referenced from there, unless s is the root.
+func (g *Generator) inlineRefs(s *config.Schema, defs map[string]*config.Schema, isRoot bool) (*config.Schema, error) {
 	if s == nil {
 		return nil, nil
 	}
@@ -309,157 +316,114 @@ func (g *Generator) inlineRefs(s *config.Schema, defs map[string]*config.Schema)
 		return nil, err
 	}
 
-	if config.IsSchemaRef(s) {
-		if len(s.Ref) > 0 && s.Ref[0] == '#' {
-			resolved, err := g.spec.ResolveSchemaRef(s.Ref)
+	if s.Ref != "" && s.Ref[0] != '#' {
+		return s, nil
+	}
+	if s.DynamicRef != "" {
+		return nil, fmt.Errorf("$dynamicRef is not supported")
+	}
+
+	// Start from a full copy, so that a keyword is only dropped on purpose:
+	// the published schema is also what the server validates against.
+	result := *s
+	result.Ref = ""
+	// Nothing refers to these once references are inlined, and duplicating an
+	// identifier makes the schema invalid.
+	result.ID = ""
+	result.Schema = ""
+	result.Anchor = ""
+	result.DynamicAnchor = ""
+	result.Vocabulary = nil
+	result.Defs = nil
+	result.Definitions = nil
+	// Comments are for the authors of the spec, not for clients.
+	result.Comment = ""
+	result.Extra = nil
+	if descriptor, ok := s.Extra[schema.MCPFileKeyword]; ok {
+		result.Extra = map[string]any{schema.MCPFileKeyword: descriptor}
+	}
+
+	err := schema.MapSubSchemas(&result, func(location string, subSchema *config.Schema) (*config.Schema, error) {
+		resolved, err := g.inlineRefs(subSchema, defs, false)
+		if err != nil {
+			return nil, fmt.Errorf("failed to resolve %s: %w", location, err)
+		}
+		return resolved, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if s.Ref == "" {
+		return &result, nil
+	}
+
+	component, err := g.spec.ResolveSchemaRef(s.Ref)
+	if err != nil {
+		return nil, err
+	}
+
+	if !isRoot && g.isRecursiveRef(s.Ref) {
+		name := strings.TrimPrefix(s.Ref, componentRefPrefix)
+		if _, ok := defs[name]; !ok {
+			defs[name] = nil // Stops the recursion while the definition is built.
+			definition, err := g.inlineRefs(component, defs, false)
 			if err != nil {
 				return nil, err
 			}
-			if !g.isRecursiveRef(s.Ref) {
-				return g.inlineRefs(resolved, defs)
-			}
-
-			name := strings.TrimPrefix(s.Ref, componentRefPrefix)
-			if _, ok := defs[name]; !ok {
-				defs[name] = nil // Stops the recursion while the definition is built.
-				definition, err := g.inlineRefs(resolved, defs)
-				if err != nil {
-					return nil, err
-				}
-				defs[name] = definition
-			}
-			return &config.Schema{Ref: "#/$defs/" + name}, nil
+			defs[name] = definition
 		}
-		return s, nil
+		result.Ref = "#/$defs/" + name
+		return &result, nil
 	}
 
-	result := &config.Schema{
-		Type:             s.Type,
-		Types:            s.Types,
-		Format:           s.Format,
-		Description:      s.Description,
-		Default:          s.Default,
-		Enum:             s.Enum,
-		Const:            s.Const,
-		Title:            s.Title,
-		Required:         s.Required,
-		ReadOnly:         s.ReadOnly,
-		WriteOnly:        s.WriteOnly,
-		Deprecated:       s.Deprecated,
-		Minimum:          s.Minimum,
-		Maximum:          s.Maximum,
-		ExclusiveMinimum: s.ExclusiveMinimum,
-		ExclusiveMaximum: s.ExclusiveMaximum,
-		MinLength:        s.MinLength,
-		MaxLength:        s.MaxLength,
-		Pattern:          s.Pattern,
-		MinItems:         s.MinItems,
-		MaxItems:         s.MaxItems,
-		UniqueItems:      s.UniqueItems,
-		MinProperties:    s.MinProperties,
-		MaxProperties:    s.MaxProperties,
+	target, err := g.inlineRefs(component, defs, false)
+	if err != nil {
+		return nil, err
+	}
+	return mergeRefSiblings(target, &result), nil
+}
+
+// mergeRefSiblings combines an inlined component with the keywords that were set
+// next to the reference to it. Annotations override those of the component,
+// while constraints apply in addition to its own.
+func mergeRefSiblings(target, siblings *config.Schema) *config.Schema {
+	constraints := *siblings
+	constraints.Title = ""
+	constraints.Description = ""
+	constraints.Default = nil
+	constraints.Deprecated = false
+	constraints.ReadOnly = false
+	constraints.WriteOnly = false
+	constraints.Examples = nil
+
+	if !reflect.ValueOf(constraints).IsZero() {
+		merged := *siblings
+		merged.AllOf = append(merged.AllOf, target)
+		if merged.Type == "" && merged.Types == nil {
+			merged.Type = target.Type
+			merged.Types = target.Types
+		}
+		return &merged
 	}
 
-	if s.Extra != nil {
-		if descriptor, ok := s.Extra[schema.MCPFileKeyword]; ok {
-			result.Extra = map[string]any{schema.MCPFileKeyword: descriptor}
-		}
+	merged := *target
+	if siblings.Title != "" {
+		merged.Title = siblings.Title
 	}
-
-	if len(s.Properties) > 0 {
-		result.Properties = make(map[string]*config.Schema)
-		// Sort property names for deterministic output
-		propNames := make([]string, 0, len(s.Properties))
-		for key := range s.Properties {
-			propNames = append(propNames, key)
-		}
-		sort.Strings(propNames)
-		for _, key := range propNames {
-			propSchema := s.Properties[key]
-			resolvedProp, err := g.inlineRefs(propSchema, defs)
-			if err != nil {
-				return nil, fmt.Errorf("failed to resolve property %s: %w", key, err)
-			}
-			result.Properties[key] = resolvedProp
-		}
+	if siblings.Description != "" {
+		merged.Description = siblings.Description
 	}
-
-	if s.Items != nil {
-		resolvedItems, err := g.inlineRefs(s.Items, defs)
-		if err != nil {
-			return nil, fmt.Errorf("failed to resolve items: %w", err)
-		}
-		result.Items = resolvedItems
+	if siblings.Default != nil {
+		merged.Default = siblings.Default
 	}
-
-	if len(s.AnyOf) > 0 {
-		result.AnyOf = make([]*config.Schema, len(s.AnyOf))
-		for i, schema := range s.AnyOf {
-			resolvedSchema, err := g.inlineRefs(schema, defs)
-			if err != nil {
-				return nil, fmt.Errorf("failed to resolve anyOf[%d]: %w", i, err)
-			}
-			result.AnyOf[i] = resolvedSchema
-		}
+	if siblings.Examples != nil {
+		merged.Examples = siblings.Examples
 	}
-
-	if len(s.AllOf) > 0 {
-		result.AllOf = make([]*config.Schema, len(s.AllOf))
-		for i, schema := range s.AllOf {
-			resolvedSchema, err := g.inlineRefs(schema, defs)
-			if err != nil {
-				return nil, fmt.Errorf("failed to resolve allOf[%d]: %w", i, err)
-			}
-			result.AllOf[i] = resolvedSchema
-		}
-	}
-
-	if len(s.OneOf) > 0 {
-		result.OneOf = make([]*config.Schema, len(s.OneOf))
-		for i, schema := range s.OneOf {
-			resolvedSchema, err := g.inlineRefs(schema, defs)
-			if err != nil {
-				return nil, fmt.Errorf("failed to resolve oneOf[%d]: %w", i, err)
-			}
-			result.OneOf[i] = resolvedSchema
-		}
-	}
-
-	if s.Not != nil {
-		resolvedNot, err := g.inlineRefs(s.Not, defs)
-		if err != nil {
-			return nil, fmt.Errorf("failed to resolve not: %w", err)
-		}
-		result.Not = resolvedNot
-	}
-
-	if s.AdditionalProperties != nil {
-		resolvedAdditional, err := g.inlineRefs(s.AdditionalProperties, defs)
-		if err != nil {
-			return nil, fmt.Errorf("failed to resolve additionalProperties: %w", err)
-		}
-		result.AdditionalProperties = resolvedAdditional
-	}
-
-	if len(s.PatternProperties) > 0 {
-		result.PatternProperties = make(map[string]*config.Schema)
-		// Sort pattern names for deterministic output
-		patterns := make([]string, 0, len(s.PatternProperties))
-		for pattern := range s.PatternProperties {
-			patterns = append(patterns, pattern)
-		}
-		sort.Strings(patterns)
-		for _, pattern := range patterns {
-			patternSchema := s.PatternProperties[pattern]
-			resolvedPattern, err := g.inlineRefs(patternSchema, defs)
-			if err != nil {
-				return nil, fmt.Errorf("failed to resolve patternProperties[%s]: %w", pattern, err)
-			}
-			result.PatternProperties[pattern] = resolvedPattern
-		}
-	}
-
-	return result, nil
+	merged.Deprecated = merged.Deprecated || siblings.Deprecated
+	merged.ReadOnly = merged.ReadOnly || siblings.ReadOnly
+	merged.WriteOnly = merged.WriteOnly || siblings.WriteOnly
+	return &merged
 }
 
 func toPascalCase(s string) string {
@@ -645,40 +609,19 @@ func (g *Generator) updateResolverIncremental(resolverFile string) error {
 		}
 	}
 
-	// Identify orphaned handlers (exist in file but not in spec, excluding already orphaned ones)
-	// First, get the list of handlers that were already in the orphaned section
-	previouslyOrphanedHandlers := extractOrphanedHandlerNames(resolverFile)
-
-	// Identify which handlers are orphaned (not in required list and not already in orphaned section)
-	currentlyOrphanedHandlers := []string{}
-	for handlerName := range existingHandlers {
-		isRequired := false
-		for _, required := range requiredHandlers {
-			if required == handlerName {
-				isRequired = true
-				break
-			}
-		}
-		// Only mark as newly orphaned if not required and not already orphaned
-		if !isRequired && !contains(previouslyOrphanedHandlers, handlerName) {
-			currentlyOrphanedHandlers = append(currentlyOrphanedHandlers, handlerName)
+	// Handlers that are no longer in the spec refer to types that are not
+	// generated anymore: they are moved to comments. Other methods of the
+	// resolver belong to the user and are left alone.
+	orphanedHandlers := make(map[string]*HandlerInfo)
+	for name, handler := range existingHandlers {
+		if handler.isGenerated && !contains(requiredHandlers, name) {
+			handler.IsOrphaned = true
+			orphanedHandlers[name] = handler
 		}
 	}
-
-	// Check if any previously orphaned handlers are now required (should be removed from orphaned)
-	orphanedHandlersRemoved := []string{}
-	for _, orphanedName := range previouslyOrphanedHandlers {
-		if contains(requiredHandlers, orphanedName) {
-			orphanedHandlersRemoved = append(orphanedHandlersRemoved, orphanedName)
-		}
-	}
-
-	// Mark handlers as orphaned for formatting
-	IdentifyOrphanedHandlers(existingHandlers, requiredHandlers)
-	orphanedHandlers := FormatOrphanedHandlers(existingHandlers)
 
 	// If nothing changed, skip update
-	if len(newHandlers) == 0 && len(currentlyOrphanedHandlers) == 0 && len(orphanedHandlersRemoved) == 0 {
+	if len(newHandlers) == 0 && len(orphanedHandlers) == 0 {
 		fmt.Printf("Resolver is up to date, skipping: %s\n", resolverFile)
 		return nil
 	}
@@ -689,35 +632,32 @@ func (g *Generator) updateResolverIncremental(resolverFile string) error {
 		return fmt.Errorf("failed to generate new handlers: %w", err)
 	}
 
-	// Read the existing file
-	content, err := os.ReadFile(resolverFile)
-	if err != nil {
-		return fmt.Errorf("failed to read resolver file: %w", err)
-	}
+	previouslyOrphanedHandlers := extractOrphanedHandlerNames(resolverFile)
 
-	// Remove any existing orphaned handlers section
-	contentStr := string(content)
-	if idx := strings.Index(contentStr, "\n// ==============================================================================\n// Orphaned Handlers\n"); idx != -1 {
-		contentStr = contentStr[:idx]
-	}
-
-	// Build final content: existing code + new handlers + orphaned section
-	var buf bytes.Buffer
-	buf.WriteString(contentStr)
+	// Everything but the orphaned handlers is kept, including what follows the
+	// orphaned section: users append their own code there.
+	contentStr := parser.removeHandlers(orphanedHandlers)
 
 	if newHandlersCode != "" {
-		buf.WriteString("\n")
-		buf.WriteString(newHandlersCode)
+		idx := strings.Index(contentStr, orphanedSectionMarker)
+		if idx == -1 {
+			idx = len(contentStr)
+		}
+		contentStr = contentStr[:idx] + "\n" + newHandlersCode + "\n" + contentStr[idx:]
 	}
 
-	if orphanedHandlers != "" {
-		buf.WriteString(orphanedHandlers)
+	if len(orphanedHandlers) > 0 {
+		if strings.Contains(contentStr, orphanedSectionMarker) {
+			contentStr += "\n\n" + formatOrphanedHandlerList(orphanedHandlers)
+		} else {
+			contentStr += FormatOrphanedHandlers(orphanedHandlers)
+		}
 	}
 
 	// Format the final code
-	formatted, err := format.Source(buf.Bytes())
+	formatted, err := format.Source([]byte(contentStr))
 	if err != nil {
-		return fmt.Errorf("failed to format resolver code: %w\n%s", err, buf.String())
+		return fmt.Errorf("failed to format resolver code: %w\n%s", err, contentStr)
 	}
 
 	if err := os.WriteFile(resolverFile, formatted, 0644); err != nil {
@@ -729,14 +669,17 @@ func (g *Generator) updateResolverIncremental(resolverFile string) error {
 	if len(newHandlers) > 0 {
 		updates = append(updates, fmt.Sprintf("added %d new", len(newHandlers)))
 	}
-	if len(currentlyOrphanedHandlers) > 0 {
-		updates = append(updates, fmt.Sprintf("orphaned %d", len(currentlyOrphanedHandlers)))
-	}
-	if len(orphanedHandlersRemoved) > 0 {
-		updates = append(updates, fmt.Sprintf("restored %d from orphaned", len(orphanedHandlersRemoved)))
+	if len(orphanedHandlers) > 0 {
+		updates = append(updates, fmt.Sprintf("orphaned %d", len(orphanedHandlers)))
 	}
 
 	fmt.Printf("Updated resolver: %s: %s\n", strings.Join(updates, ", "), resolverFile)
+
+	for _, name := range newHandlers {
+		if contains(previouslyOrphanedHandlers, name) {
+			fmt.Printf("A previous implementation of %s is in the orphaned handlers section\n", name)
+		}
+	}
 
 	return nil
 }
@@ -753,7 +696,7 @@ func extractOrphanedHandlerNames(resolverFile string) []string {
 	}
 
 	contentStr := string(content)
-	orphanedSectionStart := strings.Index(contentStr, "\n// ==============================================================================\n// Orphaned Handlers\n")
+	orphanedSectionStart := strings.Index(contentStr, orphanedSectionMarker)
 	if orphanedSectionStart == -1 {
 		return nil
 	}

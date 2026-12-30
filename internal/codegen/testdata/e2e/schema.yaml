@@ -85,6 +85,20 @@ tools:
         extra: { type: string }
       required: [id, folder, hasCover, note]
 
+  - name: pay
+    description: Uses keywords that have no Go equivalent
+    hints: { destructive: false, openWorld: true }
+    inputSchema:
+      type: object
+      properties:
+        amount: { type: number, multipleOf: 5 }
+        kind: { type: string }
+        iban: { type: string }
+        node: { $ref: "#/components/schemas/Node", maxProperties: 1 }
+      if: { properties: { kind: { const: iban } }, required: [kind] }
+      then: { required: [iban] }
+      dependentRequired: { iban: [kind] }
+
   - name: crash
     description: Always panics
     inputSchema:
@@ -99,8 +113,16 @@ resources:
     uriTemplate: users://{id}
     description: A user
     mimeType: application/json
+  - name: crash
+    uri: file:///crash
+  - name: crash_template
+    uriTemplate: crash://{id}
 
 prompts:
+  - name: crash
+  - name: crash_args
+    arguments:
+      - { name: topic }
   - name: help
     description: Get help
     arguments:

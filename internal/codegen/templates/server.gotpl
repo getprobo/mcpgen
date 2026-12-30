@@ -49,10 +49,10 @@ func New(resolver ResolverInterface, opts ...mcputil.Option) *mcp.Server {
 
 	registerToolHandlers(server, resolver, &o)
 	{{- if .HasResources}}
-	registerResourceHandlers(server, resolver)
+	registerResourceHandlers(server, resolver, &o)
 	{{- end}}
 	{{- if .HasPrompts}}
-	registerPromptHandlers(server, resolver)
+	registerPromptHandlers(server, resolver, &o)
 	{{- end}}
 
 	return server
@@ -82,9 +82,13 @@ func registerToolHandlers(server *mcp.Server, resolver ResolverInterface, opts *
 				{{- end}}
 				{{- if .HasHints}}
 				ReadOnlyHint:    {{.Readonly}},
+				{{- if .Destructive}}
 				DestructiveHint: new({{.Destructive}}),
+				{{- end}}
 				IdempotentHint:  {{.Idempotent}},
+				{{- if .OpenWorld}}
 				OpenWorldHint:   new({{.OpenWorld}}),
+				{{- end}}
 				{{- end}}
 			},
 			{{- end}}
@@ -92,7 +96,7 @@ func registerToolHandlers(server *mcp.Server, resolver ResolverInterface, opts *
 		func(ctx context.Context, req *mcp.CallToolRequest, input {{if .HasInputType}}*{{.InputType}}{{else}}map[string]any{{end}}) (result *mcp.CallToolResult, output {{if .HasOutputType}}{{.OutputType}}{{else}}map[string]any{{end}}, err error) {
 			defer func() {
 				if r := recover(); r != nil {
-					err = opts.RecoverFunc(ctx, r)
+					err = opts.Recover(ctx, r)
 				}
 			}()
 			return resolver.{{.HandlerName}}Tool(ctx, req, input)
@@ -104,7 +108,7 @@ func registerToolHandlers(server *mcp.Server, resolver ResolverInterface, opts *
 
 {{- if .HasResources}}
 
-func registerResourceHandlers(server *mcp.Server, resolver ResolverInterface) {
+func registerResourceHandlers(server *mcp.Server, resolver ResolverInterface, opts *mcputil.Options) {
 	{{- range .Resources}}
 	{{- if .URI}}
 	server.AddResource(
@@ -116,7 +120,14 @@ func registerResourceHandlers(server *mcp.Server, resolver ResolverInterface) {
 			MIMEType:    {{printf "%q" .MimeType}},
 			{{- end}}
 		},
-		resolver.{{.HandlerName}}Resource,
+		func(ctx context.Context, req *mcp.ReadResourceRequest) (result *mcp.ReadResourceResult, err error) {
+			defer func() {
+				if r := recover(); r != nil {
+					err = opts.Recover(ctx, r)
+				}
+			}()
+			return resolver.{{.HandlerName}}Resource(ctx, req)
+		},
 	)
 
 	{{- else if .URITemplate}}
@@ -129,7 +140,14 @@ func registerResourceHandlers(server *mcp.Server, resolver ResolverInterface) {
 			MIMEType:    {{printf "%q" .MimeType}},
 			{{- end}}
 		},
-		resolver.{{.HandlerName}}Resource,
+		func(ctx context.Context, req *mcp.ReadResourceRequest) (result *mcp.ReadResourceResult, err error) {
+			defer func() {
+				if r := recover(); r != nil {
+					err = opts.Recover(ctx, r)
+				}
+			}()
+			return resolver.{{.HandlerName}}Resource(ctx, req)
+		},
 	)
 
 	{{- end}}
@@ -139,7 +157,7 @@ func registerResourceHandlers(server *mcp.Server, resolver ResolverInterface) {
 
 {{- if .HasPrompts}}
 
-func registerPromptHandlers(server *mcp.Server, resolver ResolverInterface) {
+func registerPromptHandlers(server *mcp.Server, resolver ResolverInterface, opts *mcputil.Options) {
 	{{- range .Prompts}}
 	mcputil.AddPrompt(
 		server,
@@ -158,7 +176,14 @@ func registerPromptHandlers(server *mcp.Server, resolver ResolverInterface) {
 			},
 			{{- end}}
 		},
-		resolver.{{.HandlerName}}Prompt,
+		func(ctx context.Context, req *mcp.GetPromptRequest, args {{if .HasArgsType}}{{.ArgsType}}{{else}}map[string]string{{end}}) (result *mcp.GetPromptResult, err error) {
+			defer func() {
+				if r := recover(); r != nil {
+					err = opts.Recover(ctx, r)
+				}
+			}()
+			return resolver.{{.HandlerName}}Prompt(ctx, req, args)
+		},
 	)
 	{{- end}}
 }

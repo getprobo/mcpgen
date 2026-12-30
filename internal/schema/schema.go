@@ -3,6 +3,7 @@ package schema
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -188,25 +189,94 @@ func GetMCPFile(s *Schema) (*MCPFile, error) {
 	return file, nil
 }
 
-// SubSchemas returns the direct subschemas of s, in no particular order.
+// MapSubSchemas replaces each direct subschema of s with the result of fn, which
+// also receives the location of the subschema in s. Slices and maps are cloned
+// first, so a shallow copy of a schema can be mapped without changing the
+// original.
+func MapSubSchemas(s *Schema, fn func(location string, subSchema *Schema) (*Schema, error)) error {
+	for _, field := range []struct {
+		location  string
+		subSchema **Schema
+	}{
+		{"items", &s.Items},
+		{"additionalItems", &s.AdditionalItems},
+		{"contains", &s.Contains},
+		{"unevaluatedItems", &s.UnevaluatedItems},
+		{"additionalProperties", &s.AdditionalProperties},
+		{"propertyNames", &s.PropertyNames},
+		{"unevaluatedProperties", &s.UnevaluatedProperties},
+		{"not", &s.Not},
+		{"if", &s.If},
+		{"then", &s.Then},
+		{"else", &s.Else},
+		{"contentSchema", &s.ContentSchema},
+	} {
+		if *field.subSchema == nil {
+			continue
+		}
+		mapped, err := fn(field.location, *field.subSchema)
+		if err != nil {
+			return err
+		}
+		*field.subSchema = mapped
+	}
+
+	for _, field := range []struct {
+		location   string
+		subSchemas *[]*Schema
+	}{
+		{"prefixItems", &s.PrefixItems},
+		{"items", &s.ItemsArray},
+		{"allOf", &s.AllOf},
+		{"anyOf", &s.AnyOf},
+		{"oneOf", &s.OneOf},
+	} {
+		*field.subSchemas = slices.Clone(*field.subSchemas)
+		for i, subSchema := range *field.subSchemas {
+			mapped, err := fn(fmt.Sprintf("%s[%d]", field.location, i), subSchema)
+			if err != nil {
+				return err
+			}
+			(*field.subSchemas)[i] = mapped
+		}
+	}
+
+	for _, field := range []struct {
+		format     string
+		subSchemas *map[string]*Schema
+	}{
+		{"property %s", &s.Properties},
+		{"patternProperties[%s]", &s.PatternProperties},
+		{"dependentSchemas[%s]", &s.DependentSchemas},
+		{"dependencies[%s]", &s.DependencySchemas},
+		{"$defs[%s]", &s.Defs},
+		{"definitions[%s]", &s.Definitions},
+	} {
+		*field.subSchemas = maps.Clone(*field.subSchemas)
+		// Sorted so that the reported error is deterministic.
+		for _, name := range slices.Sorted(maps.Keys(*field.subSchemas)) {
+			mapped, err := fn(fmt.Sprintf(field.format, name), (*field.subSchemas)[name])
+			if err != nil {
+				return err
+			}
+			(*field.subSchemas)[name] = mapped
+		}
+	}
+
+	return nil
+}
+
+// SubSchemas returns the direct subschemas of s.
 func SubSchemas(s *Schema) []*Schema {
 	var subSchemas []*Schema
 
-	for _, subSchema := range []*Schema{s.Items, s.Not, s.AdditionalProperties} {
+	shallowCopy := *s
+	_ = MapSubSchemas(&shallowCopy, func(_ string, subSchema *Schema) (*Schema, error) {
 		if subSchema != nil {
 			subSchemas = append(subSchemas, subSchema)
 		}
-	}
-
-	subSchemas = append(subSchemas, s.AnyOf...)
-	subSchemas = append(subSchemas, s.AllOf...)
-	subSchemas = append(subSchemas, s.OneOf...)
-
-	for _, named := range []map[string]*Schema{s.Properties, s.PatternProperties, s.Defs} {
-		for _, subSchema := range named {
-			subSchemas = append(subSchemas, subSchema)
-		}
-	}
+		return subSchema, nil
+	})
 
 	return subSchemas
 }

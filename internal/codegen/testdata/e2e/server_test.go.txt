@@ -52,6 +52,26 @@ func (resolver) CrashTool(context.Context, *mcp.CallToolRequest, *types.CrashInp
 	panic("secret")
 }
 
+func (resolver) PayTool(context.Context, *mcp.CallToolRequest, *types.PayInput) (*mcp.CallToolResult, map[string]any, error) {
+	return nil, nil, nil
+}
+
+func (resolver) CrashResource(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+	panic("secret")
+}
+
+func (resolver) CrashTemplateResource(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+	panic("secret")
+}
+
+func (resolver) CrashPrompt(context.Context, *mcp.GetPromptRequest, map[string]string) (*mcp.GetPromptResult, error) {
+	panic("secret")
+}
+
+func (resolver) CrashArgsPrompt(context.Context, *mcp.GetPromptRequest, types.CrashArgsArgs) (*mcp.GetPromptResult, error) {
+	panic("secret")
+}
+
 func (resolver) UserResource(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 	return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: req.Params.URI, Text: "bob"}}}, nil
 }
@@ -62,9 +82,12 @@ func (resolver) HelpPrompt(_ context.Context, _ *mcp.GetPromptRequest, args type
 
 func connect(t *testing.T) *mcp.ClientSession {
 	t.Helper()
-	srv := server.New(resolver{generated.NewResolver()}, mcputil.WithRecoverFunc(
-		func(context.Context, any) error { return errors.New("recovered") },
-	))
+	return connectWith(t, func(context.Context, any) error { return errors.New("recovered") })
+}
+
+func connectWith(t *testing.T, recoverFunc mcputil.RecoverFunc) *mcp.ClientSession {
+	t.Helper()
+	srv := server.New(resolver{generated.NewResolver()}, mcputil.WithRecoverFunc(recoverFunc))
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 	if _, err := srv.Connect(t.Context(), serverTransport, nil); err != nil {
 		t.Fatal(err)
@@ -91,11 +114,19 @@ func TestListTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 2 {
-		t.Fatalf("got %d tools, want 2", len(res.Tools))
+	if len(res.Tools) != 3 {
+		t.Fatalf("got %d tools, want 3", len(res.Tools))
 	}
-	upload := res.Tools[1]
-	if upload.Name != "upload" || upload.Title != "Upload" || !upload.Annotations.ReadOnlyHint || !upload.Annotations.IdempotentHint || *upload.Annotations.DestructiveHint {
+	pay := res.Tools[1].Annotations
+	if pay.DestructiveHint == nil || *pay.DestructiveHint || pay.OpenWorldHint == nil || !*pay.OpenWorldHint {
+		t.Errorf("explicit hints are lost: %s", resultJSON(t, pay))
+	}
+	upload := res.Tools[2]
+	// Clients assume true when these are absent.
+	if upload.Annotations.DestructiveHint != nil || upload.Annotations.OpenWorldHint != nil {
+		t.Errorf("hints missing from the spec are set: %s", resultJSON(t, upload.Annotations))
+	}
+	if upload.Name != "upload" || upload.Title != "Upload" || !upload.Annotations.ReadOnlyHint || !upload.Annotations.IdempotentHint {
 		t.Errorf("unexpected tool: %s", resultJSON(t, upload))
 	}
 	if want := "Upload a \"file\", e.g. `a.pdf`\nmatching ^\\d+$"; upload.Description != want {
@@ -149,13 +180,63 @@ func TestCallTool(t *testing.T) {
 	}
 }
 
-func TestPanicIsRecovered(t *testing.T) {
-	res, err := connect(t).CallTool(t.Context(), &mcp.CallToolParams{Name: "crash", Arguments: map[string]any{}})
-	if err != nil {
-		t.Fatal(err)
+func TestInputConstraintsAreEnforced(t *testing.T) {
+	session := connect(t)
+	for args, valid := range map[string]bool{
+		`{"amount": 10}`:                                 true,
+		`{"amount": 7}`:                                  false,
+		`{"kind": "iban", "iban": "x"}`:                  true,
+		`{"kind": "iban"}`:                               false,
+		`{"iban": "x"}`:                                  false,
+		`{"node": {"name": "a"}}`:                        true,
+		`{"node": {"name": "a", "children": []}}`:        false,
+	} {
+		t.Run(args, func(t *testing.T) {
+			res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "pay", Arguments: json.RawMessage(args)})
+			if got := err == nil && !res.IsError; got != valid {
+				t.Errorf("accepted = %t, want %t (%s, %v)", got, valid, resultJSON(t, res), err)
+			}
+		})
 	}
-	if got := resultJSON(t, res); !res.IsError || !strings.Contains(got, "recovered") || strings.Contains(got, "secret") {
-		t.Errorf("unexpected result: %s", got)
+}
+
+func TestPanicIsRecovered(t *testing.T) {
+	calls := map[string]func(*mcp.ClientSession) error{
+		"tool": func(s *mcp.ClientSession) error {
+			res, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "crash", Arguments: map[string]any{}})
+			if err == nil && res.IsError {
+				err = errors.New(resultJSON(t, res))
+			}
+			return err
+		},
+		"resource": func(s *mcp.ClientSession) error {
+			_, err := s.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: "file:///crash"})
+			return err
+		},
+		"resource template": func(s *mcp.ClientSession) error {
+			_, err := s.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: "crash://1"})
+			return err
+		},
+		"prompt": func(s *mcp.ClientSession) error {
+			_, err := s.GetPrompt(t.Context(), &mcp.GetPromptParams{Name: "crash"})
+			return err
+		},
+		"prompt with arguments": func(s *mcp.ClientSession) error {
+			_, err := s.GetPrompt(t.Context(), &mcp.GetPromptParams{Name: "crash_args"})
+			return err
+		},
+	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			if err := call(connect(t)); err == nil || !strings.Contains(err.Error(), "recovered") || strings.Contains(err.Error(), "secret") {
+				t.Errorf("unexpected error: %v", err)
+			}
+			// A panic is an error even when the recover function returns nil.
+			session := connectWith(t, func(context.Context, any) error { return nil })
+			if err := call(session); err == nil || !strings.Contains(err.Error(), "internal system error") {
+				t.Errorf("unexpected error: %v", err)
+			}
+		})
 	}
 }
 
