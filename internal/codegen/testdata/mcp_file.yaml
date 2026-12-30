@@ -1,0 +1,80 @@
+info:
+  title: mcp-file-test
+  version: 1.0.0
+
+components:
+  schemas:
+    # Mapped to a custom Go type
+    Document:
+      type: object
+      go.probo.inc/mcpgen/type: example.com/app/files.FileInput
+      x-mcp-file:
+        accept: [application/pdf]
+        maxSize: 157286400
+      properties: &fileProperties
+        id: { type: string, minLength: 1, maxLength: 128 }
+        name: { type: string }
+        mimeType: { type: string }
+        size: { type: integer, minimum: 0 }
+        digest:
+          type: object
+          properties:
+            algorithm: { const: sha-256 }
+            value: { type: string }
+          required: [algorithm, value]
+        data: { type: string }
+      required: &fileRequired [id, mimeType, size]
+
+    # No Go type annotation: a struct is generated
+    Avatar:
+      type: object
+      x-mcp-file:
+        accept: ["image/*"]
+      properties: *fileProperties
+      required: *fileRequired
+
+tools:
+  - name: upload_files
+    inputSchema:
+      type: object
+      properties:
+        document:
+          $ref: "#/components/schemas/Document"
+        avatar:
+          $ref: "#/components/schemas/Avatar"
+        inline:
+          type: object
+          go.probo.inc/mcpgen/type: example.com/app/files.FileInput
+          x-mcp-file: {}
+          properties: *fileProperties
+          required: *fileRequired
+        attachments:
+          type: array
+          items:
+            type: object
+            go.probo.inc/mcpgen/type: example.com/app/files.FileInput
+            x-mcp-file:
+              maxSize: 1024
+            properties: *fileProperties
+            required: *fileRequired
+        nullable:
+          anyOf:
+            - type: "null"
+            - type: object
+              go.probo.inc/mcpgen/type: example.com/app/files.FileInput
+              x-mcp-file: {}
+              properties: *fileProperties
+              required: *fileRequired
+        objectOrNull:
+          type: [object, "null"]
+          go.probo.inc/mcpgen/type: example.com/app/files.FileInput
+          x-mcp-file: {}
+          properties: *fileProperties
+          required: *fileRequired
+        nullOrObject:
+          type: ["null", object]
+          go.probo.inc/mcpgen/type: example.com/app/files.FileInput
+          x-mcp-file: {}
+          properties: *fileProperties
+          required: *fileRequired
+      required: [document, avatar, inline, attachments, nullable, objectOrNull, nullOrObject]

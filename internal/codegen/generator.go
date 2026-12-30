@@ -177,6 +177,9 @@ func (g *Generator) loadSchemas() error {
 				if err != nil {
 					return fmt.Errorf("failed to fully resolve schema for tool %s: %w", tool.Name, err)
 				}
+				if schema.ContainsMCPFile(fullyResolvedSchema) {
+					return fmt.Errorf("output schema for tool %s: %s is only supported in input schemas", tool.Name, schema.MCPFileKeyword)
+				}
 				schemaJSON, err := json.Marshal(fullyResolvedSchema)
 				if err == nil {
 					g.typeGen.AddSchemaVar(schemaVarName, string(schemaJSON))
@@ -242,6 +245,10 @@ func (g *Generator) resolveAllRefs(s *config.Schema) (*config.Schema, error) {
 		return nil, nil
 	}
 
+	if _, err := schema.GetMCPFile(s); err != nil {
+		return nil, err
+	}
+
 	if config.IsSchemaRef(s) {
 		if len(s.Ref) > 0 && s.Ref[0] == '#' {
 			resolved, err := g.spec.ResolveSchemaRef(s.Ref)
@@ -260,6 +267,7 @@ func (g *Generator) resolveAllRefs(s *config.Schema) (*config.Schema, error) {
 		Description:      s.Description,
 		Default:          s.Default,
 		Enum:             s.Enum,
+		Const:            s.Const,
 		Title:            s.Title,
 		Required:         s.Required,
 		ReadOnly:         s.ReadOnly,
@@ -277,6 +285,12 @@ func (g *Generator) resolveAllRefs(s *config.Schema) (*config.Schema, error) {
 		UniqueItems:      s.UniqueItems,
 		MinProperties:    s.MinProperties,
 		MaxProperties:    s.MaxProperties,
+	}
+
+	if s.Extra != nil {
+		if descriptor, ok := s.Extra[schema.MCPFileKeyword]; ok {
+			result.Extra = map[string]any{schema.MCPFileKeyword: descriptor}
+		}
 	}
 
 	if len(s.Properties) > 0 {

@@ -157,6 +157,10 @@ func (g *TypeGenerator) Generate(packageName string) ([]byte, error) {
 }
 
 func (g *TypeGenerator) generateType(name string, s *schema.Schema, depth int) (string, error) {
+	if nullable, baseType := isNullableType(s); nullable && len(s.Types) > 0 && baseType.Type == "object" {
+		s = baseType
+	}
+
 	schemaType := schema.GetType(s)
 
 	if schemaType == "" && s.Properties != nil && len(s.Properties) > 0 {
@@ -308,6 +312,14 @@ func isNullableType(s *schema.Schema) (bool, *schema.Schema) {
 		}
 
 		if hasNull && otherType != "" && len(s.Types) == 2 {
+			if otherType == "object" {
+				// Keep the properties so that a struct is generated.
+				objectSchema := *s
+				objectSchema.Type = otherType
+				objectSchema.Types = nil
+				return true, &objectSchema
+			}
+
 			syntheticSchema := &schema.Schema{
 				Type:   otherType,
 				Format: s.Format,
@@ -342,6 +354,21 @@ func (g *TypeGenerator) generateArrayType(name string, s *schema.Schema, depth i
 }
 
 func (g *TypeGenerator) goType(s *schema.Schema, hint string) (string, error) {
+	if file, err := schema.GetMCPFile(s); err != nil {
+		return "", err
+	} else if file != nil {
+		if goType := extractGoTypeAnnotation(s); goType != "" {
+			mapping := parseTypeMapping(goType)
+			if mapping.ImportPath != "" {
+				g.imports[mapping.ImportPath] = true
+			}
+			if nullable, _ := isNullableType(s); nullable || mapping.IsPointer {
+				return "*" + mapping.GoType, nil
+			}
+			return mapping.GoType, nil
+		}
+	}
+
 	if s.Ref != "" {
 		const prefix = "#/components/schemas/"
 		if len(s.Ref) > len(prefix) && s.Ref[:len(prefix)] == prefix {
