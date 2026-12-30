@@ -72,6 +72,10 @@ func (g *Generator) Generate() error {
 		return fmt.Errorf("failed to load schemas: %w", err)
 	}
 
+	if err := g.checkRegistration(); err != nil {
+		return fmt.Errorf("invalid MCP specification: %w", err)
+	}
+
 	if err := g.generateModels(); err != nil {
 		return fmt.Errorf("failed to generate models: %w", err)
 	}
@@ -155,9 +159,10 @@ func (g *Generator) loadSchemas() error {
 					return fmt.Errorf("failed to fully resolve schema for tool %s: %w", tool.Name, err)
 				}
 				schemaJSON, err := json.Marshal(fullyResolvedSchema)
-				if err == nil {
-					g.typeGen.AddSchemaVar(schemaVarName, string(schemaJSON))
+				if err != nil {
+					return fmt.Errorf("failed to marshal schema for tool %s: %w", tool.Name, err)
 				}
+				g.typeGen.AddSchemaVar(schemaVarName, string(schemaJSON))
 			}
 		}
 
@@ -199,9 +204,10 @@ func (g *Generator) loadSchemas() error {
 					return fmt.Errorf("output schema for tool %s: %s is only supported in input schemas", tool.Name, schema.MCPFileKeyword)
 				}
 				schemaJSON, err := json.Marshal(fullyResolvedSchema)
-				if err == nil {
-					g.typeGen.AddSchemaVar(schemaVarName, string(schemaJSON))
+				if err != nil {
+					return fmt.Errorf("failed to marshal schema for tool %s: %w", tool.Name, err)
 				}
+				g.typeGen.AddSchemaVar(schemaVarName, string(schemaJSON))
 			}
 		}
 	}

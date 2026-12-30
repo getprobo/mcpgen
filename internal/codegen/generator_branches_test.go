@@ -255,7 +255,7 @@ func TestGenerateReportsFailingStep(t *testing.T) {
 	})
 
 	t.Run("types", func(t *testing.T) {
-		bad := &config.MCPSpec{Tools: []config.Tool{{Name: "run", InputSchema: &config.Schema{}}}}
+		bad := &config.MCPSpec{Components: config.Components{Schemas: map[string]*config.Schema{"Bad": {}}}}
 		require.ErrorContains(t, New(newTestConfig(t.TempDir()), bad).Generate(), "failed to generate models")
 	})
 

@@ -94,6 +94,7 @@ tools:
         amount: { type: number, multipleOf: 5 }
         kind: { type: string }
         iban: { type: string }
+        price: { type: number, multipleOf: 0.01 }
         node: { $ref: "#/components/schemas/Node", maxProperties: 1 }
       if: { properties: { kind: { const: iban } }, required: [kind] }
       then: { required: [iban] }

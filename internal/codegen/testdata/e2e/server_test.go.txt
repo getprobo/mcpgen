@@ -138,6 +138,9 @@ func TestListTools(t *testing.T) {
 	if pay.DestructiveHint == nil || *pay.DestructiveHint || pay.OpenWorldHint == nil || !*pay.OpenWorldHint {
 		t.Errorf("explicit hints are lost: %s", resultJSON(t, pay))
 	}
+	if schema := resultJSON(t, res.Tools[2].InputSchema); !strings.Contains(schema, `"multipleOf":0.01`) {
+		t.Errorf("decimal multipleOf is not published: %s", schema)
+	}
 	upload := res.Tools[3]
 	// Clients assume true when these are absent.
 	if upload.Annotations.DestructiveHint != nil || upload.Annotations.OpenWorldHint != nil {
@@ -201,6 +204,8 @@ func TestInputConstraintsAreEnforced(t *testing.T) {
 	session := connect(t)
 	for args, valid := range map[string]bool{
 		`{"amount": 10}`:                                 true,
+		`{"price": 19.99}`:                               true,
+		`{"price": 0.005}`:                               false,
 		`{"amount": 7}`:                                  false,
 		`{"kind": "iban", "iban": "x"}`:                  true,
 		`{"kind": "iban"}`:                               false,

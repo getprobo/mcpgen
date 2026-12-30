@@ -61,7 +61,7 @@ func New(resolver ResolverInterface, opts ...mcputil.Option) *mcp.Server {
 func registerToolHandlers(server *mcp.Server, resolver ResolverInterface, opts *mcputil.Options) {
 	{{- range .Tools}}
 	{{- $hasAnnotations := or .HasHints .Title}}
-	mcp.AddTool(
+	mcputil.AddTool(
 		server,
 		&mcp.Tool{
 			Name:        {{printf "%q" .Name}},
