@@ -55,6 +55,7 @@ func TestOmittable_UnmarshalJSON_NotProvided(t *testing.T) {
 	}
 
 	jsonData := `{"name": "John"}`
+
 	var input Input
 	require.NoError(t, json.Unmarshal([]byte(jsonData), &input))
 
@@ -73,6 +74,7 @@ func TestOmittable_UnmarshalJSON_ExplicitNull(t *testing.T) {
 	}
 
 	jsonData := `{"name": null, "email": "test@example.com"}`
+
 	var input Input
 	require.NoError(t, json.Unmarshal([]byte(jsonData), &input))
 
@@ -91,6 +93,7 @@ func TestOmittable_UnmarshalJSON_WithValue(t *testing.T) {
 	}
 
 	jsonData := `{"count": 42}`
+
 	var input Input
 	require.NoError(t, json.Unmarshal([]byte(jsonData), &input))
 
@@ -153,6 +156,7 @@ func TestOmittable_ComplexTypes(t *testing.T) {
 
 	t.Run("with value", func(t *testing.T) {
 		jsonData := `{"person": {"name": "John", "age": 30}}`
+
 		var input Input
 		require.NoError(t, json.Unmarshal([]byte(jsonData), &input))
 
@@ -165,6 +169,7 @@ func TestOmittable_ComplexTypes(t *testing.T) {
 
 	t.Run("with null", func(t *testing.T) {
 		jsonData := `{"person": null}`
+
 		var input Input
 		require.NoError(t, json.Unmarshal([]byte(jsonData), &input))
 
@@ -180,6 +185,7 @@ func TestOmittable_Pointers(t *testing.T) {
 
 	t.Run("with value", func(t *testing.T) {
 		jsonData := `{"name": "hello"}`
+
 		var input Input
 		require.NoError(t, json.Unmarshal([]byte(jsonData), &input))
 
@@ -192,6 +198,7 @@ func TestOmittable_Pointers(t *testing.T) {
 
 	t.Run("with null", func(t *testing.T) {
 		jsonData := `{"name": null}`
+
 		var input Input
 		require.NoError(t, json.Unmarshal([]byte(jsonData), &input))
 

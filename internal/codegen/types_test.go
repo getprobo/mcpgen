@@ -117,13 +117,13 @@ func TestExtractGoTypeAnnotation(t *testing.T) {
 
 func TestTypeGeneratorCustomMappings(t *testing.T) {
 	tests := []struct {
-		name           string
-		setupGen       func(*TypeGenerator)
-		schema         *config.Schema
-		hint           string
-		wantType       string
-		wantImports    []string
-		wantErr        bool
+		name        string
+		setupGen    func(*TypeGenerator)
+		schema      *config.Schema
+		hint        string
+		wantType    string
+		wantImports []string
+		wantErr     bool
 	}{
 		{
 			name: "custom mapping for ref",
@@ -242,6 +242,7 @@ func TestTypeGeneratorCustomMappings(t *testing.T) {
 				assert.Error(t, err)
 				return
 			}
+
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.wantType, gotType)
@@ -310,10 +311,10 @@ func TestTypeGeneratorSkipsCustomMappedSchemas(t *testing.T) {
 
 func TestIsNullableType(t *testing.T) {
 	tests := []struct {
-		name       string
-		schema     *config.Schema
+		name         string
+		schema       *config.Schema
 		wantNullable bool
-		wantSchema *config.Schema
+		wantSchema   *config.Schema
 	}{
 		{
 			name: "anyOf with null and type",
@@ -371,6 +372,7 @@ func TestIsNullableType(t *testing.T) {
 			if gotNullable != tt.wantNullable {
 				t.Errorf("isNullableType() nullable = %v, want %v", gotNullable, tt.wantNullable)
 			}
+
 			if tt.wantSchema != nil && gotSchema != nil {
 				if gotSchema.Type != tt.wantSchema.Type || gotSchema.Ref != tt.wantSchema.Ref {
 					t.Errorf("isNullableType() schema = %+v, want %+v", gotSchema, tt.wantSchema)
@@ -384,8 +386,8 @@ func TestEnumGeneration(t *testing.T) {
 	gen := NewTypeGenerator()
 
 	enumSchema := &config.Schema{
-		Type: "string",
-		Enum: []any{"pending", "in_progress", "completed"},
+		Type:        "string",
+		Enum:        []any{"pending", "in_progress", "completed"},
 		Description: "Task status",
 	}
 
@@ -412,6 +414,7 @@ func TestEnumGeneration(t *testing.T) {
 	if !containsString(code, "func (e *Status) UnmarshalJSON") {
 		t.Error("Generated enum should contain UnmarshalJSON method")
 	}
+
 	if !containsString(code, "func (e Status) MarshalJSON") {
 		t.Error("Generated enum should contain MarshalJSON method")
 	}
@@ -434,6 +437,7 @@ func containsString(haystack, needle string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -551,11 +555,13 @@ func TestGenerateArrayType(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gen := NewTypeGenerator()
+
 			got, err := gen.generateArrayType(tt.typeName, tt.schema, tt.depth)
 			if tt.wantErr {
 				assert.Error(t, err)
 				return
 			}
+
 			require.NoError(t, err)
 
 			if tt.want != "" {
@@ -593,24 +599,24 @@ func TestGeneratePrimitiveTypeAlias(t *testing.T) {
 			wantContains: []string{"type Username string", "A username string"},
 		},
 		{
-			name:     "integer without description",
-			typeName: "Count",
-			schema:   &config.Schema{},
-			goType:   "int",
+			name:         "integer without description",
+			typeName:     "Count",
+			schema:       &config.Schema{},
+			goType:       "int",
 			wantContains: []string{"type Count int", "Count represents a int schema"},
 		},
 		{
-			name:     "float64 type",
-			typeName: "Score",
-			schema:   &config.Schema{},
-			goType:   "float64",
+			name:         "float64 type",
+			typeName:     "Score",
+			schema:       &config.Schema{},
+			goType:       "float64",
 			wantContains: []string{"type Score float64"},
 		},
 		{
-			name:     "boolean type",
-			typeName: "IsActive",
-			schema:   &config.Schema{},
-			goType:   "bool",
+			name:         "boolean type",
+			typeName:     "IsActive",
+			schema:       &config.Schema{},
+			goType:       "bool",
 			wantContains: []string{"type IsActive bool"},
 		},
 	}
@@ -618,6 +624,7 @@ func TestGeneratePrimitiveTypeAlias(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gen := NewTypeGenerator()
+
 			got, err := gen.generatePrimitiveTypeAlias(tt.typeName, tt.schema, tt.goType)
 			if err != nil {
 				t.Errorf("generatePrimitiveTypeAlias() error = %v", err)
@@ -752,6 +759,7 @@ func TestGoTypeEdgeCases(t *testing.T) {
 				assert.Error(t, err)
 				return
 			}
+
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
@@ -913,6 +921,7 @@ func TestGenerateStruct(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gen := NewTypeGenerator()
+
 			typeName := "User"
 			if tt.schema.Title != "" {
 				typeName = tt.schema.Title
@@ -927,6 +936,7 @@ func TestGenerateStruct(t *testing.T) {
 				require.Error(t, err)
 				return
 			}
+
 			require.NoError(t, err)
 
 			for _, wantStr := range tt.want {
@@ -945,9 +955,9 @@ func TestToGoTypeName(t *testing.T) {
 		{"user_profile", "UserProfile"},
 		{"user-settings", "UserSettings"},
 		{"user.data", "UserData"},
-		{"user_input.json", "User"}, // .json is stripped first, then _input
+		{"user_input.json", "User"},        // .json is stripped first, then _input
 		{"task_input_schema", "TaskInput"}, // only _schema is stripped as a suffix
-		{"task_schema", "Task"}, // _schema is stripped
+		{"task_schema", "Task"},            // _schema is stripped
 		{"my-cool-type", "MyCoolType"},
 		{"id", "Id"},
 		{"url", "Url"},

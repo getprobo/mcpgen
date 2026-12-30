@@ -28,14 +28,16 @@ func LoadMCPSpec(path string) (*MCPSpec, error) {
 	ext := filepath.Ext(path)
 	switch ext {
 	case ".yaml", ".yml":
-		var intermediate interface{}
+		var intermediate any
 		if err := yaml.Unmarshal(data, &intermediate); err != nil {
 			return nil, fmt.Errorf("failed to parse YAML spec: %w", err)
 		}
+
 		jsonData, err := json.Marshal(intermediate)
 		if err != nil {
 			return nil, fmt.Errorf("failed to convert YAML to JSON: %w", err)
 		}
+
 		if err := decodeJSON(jsonData, spec); err != nil {
 			return nil, fmt.Errorf("failed to unmarshal spec: %w", err)
 		}
@@ -58,6 +60,7 @@ func (s *MCPSpec) Validate() error {
 	if s.Info.Title == "" {
 		return fmt.Errorf("info.title is required")
 	}
+
 	if s.Info.Version == "" {
 		return fmt.Errorf("info.version is required")
 	}
@@ -66,6 +69,7 @@ func (s *MCPSpec) Validate() error {
 		if tool.Name == "" {
 			return fmt.Errorf("tools[%d].name is required", i)
 		}
+
 		if tool.InputSchema == nil {
 			return fmt.Errorf("tools[%d].inputSchema is required", i)
 		}
@@ -75,9 +79,11 @@ func (s *MCPSpec) Validate() error {
 		if resource.Name == "" {
 			return fmt.Errorf("resources[%d].name is required", i)
 		}
+
 		if resource.URI == "" && resource.URITemplate == "" {
 			return fmt.Errorf("resources[%d] must have either uri or uriTemplate", i)
 		}
+
 		if resource.URI != "" && resource.URITemplate != "" {
 			return fmt.Errorf("resources[%d] cannot have both uri and uriTemplate", i)
 		}
@@ -104,6 +110,7 @@ func (s *MCPSpec) ResolveSchemaRef(ref string) (*Schema, error) {
 			if schema, ok := s.Components.Schemas[schemaName]; ok {
 				return schema, nil
 			}
+
 			return nil, fmt.Errorf("schema not found: %s", schemaName)
 		}
 

@@ -72,10 +72,12 @@ func unknownKeys(value any, target reflect.Type, path string) []error {
 				errs = append(errs, unknownKeys(entries[key], field.Type, joinPath(path, key))...)
 				continue
 			}
+
 			err := fmt.Errorf("unknown key %s", joinPath(path, key))
 			if name, ok := renamedKeys[key]; ok {
 				err = fmt.Errorf("%w (did you mean %s?)", err, name)
 			}
+
 			errs = append(errs, err)
 		}
 	}
@@ -87,6 +89,7 @@ func joinPath(path, key string) string {
 	if path == "" {
 		return key
 	}
+
 	return path + "." + key
 }
 
@@ -95,11 +98,14 @@ func decodeJSON(data []byte, value any) error {
 	if err := json.Unmarshal(data, value); err != nil {
 		return err
 	}
+
 	var document any
+
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	if err := decoder.Decode(&document); err != nil {
 		return err
 	}
+
 	return checkUnknownKeys(document, value)
 }
 
@@ -111,6 +117,7 @@ func checkAnnotations(s *Schema, path string) []error {
 	}
 
 	var errs []error
+
 	for _, keyword := range slices.Sorted(maps.Keys(s.Extra)) {
 		name, ok := strings.CutPrefix(keyword, annotationPrefix)
 		if ok && name != "type" && name != "omittable" {
@@ -131,12 +138,14 @@ func checkAnnotations(s *Schema, path string) []error {
 // Empty values are skipped.
 func checkDuplicates(kind string, values []string) []error {
 	var errs []error
+
 	seen := make(map[string]int)
 	for _, value := range values {
 		if seen[value]++; value != "" && seen[value] == 2 {
 			errs = append(errs, fmt.Errorf("duplicate %s %q", kind, value))
 		}
 	}
+
 	return errs
 }
 
@@ -151,26 +160,33 @@ func (s *MCPSpec) checkConsistency() error {
 	for _, name := range slices.Sorted(maps.Keys(s.Components.Schemas)) {
 		errs = append(errs, checkAnnotations(s.Components.Schemas[name], "schema "+name)...)
 	}
+
 	for _, tool := range s.Tools {
 		tools = append(tools, tool.Name)
 		errs = append(errs, checkAnnotations(tool.InputSchema, "input schema of tool "+tool.Name)...)
 		errs = append(errs, checkAnnotations(tool.OutputSchema, "output schema of tool "+tool.Name)...)
 	}
+
 	for _, resource := range s.Resources {
 		resources = append(resources, resource.Name)
 		uris = append(uris, resource.URI)
 		uriTemplates = append(uriTemplates, resource.URITemplate)
 		errs = append(errs, checkAnnotations(resource.Schema, "schema of resource "+resource.Name)...)
 	}
+
 	for _, prompt := range s.Prompts {
 		promptNames = append(promptNames, prompt.Name)
+
 		var arguments []string
+
 		for i, argument := range prompt.Arguments {
 			if argument.Name == "" {
 				errs = append(errs, fmt.Errorf("arguments[%d].name of prompt %s is required", i, prompt.Name))
 			}
+
 			arguments = append(arguments, argument.Name)
 		}
+
 		errs = append(errs, checkDuplicates("argument of prompt "+prompt.Name, arguments)...)
 	}
 

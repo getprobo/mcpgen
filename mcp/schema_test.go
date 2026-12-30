@@ -22,6 +22,7 @@ func TestMustUnmarshalSchema(t *testing.T) {
 
 func connect(t *testing.T, server *mcp.Server) *mcp.ClientSession {
 	t.Helper()
+
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 
 	serverSession, err := server.Connect(t.Context(), serverTransport, nil)
@@ -42,8 +43,11 @@ func TestAddPrompt(t *testing.T) {
 		Tone  *string `json:"tone,omitempty"`
 	}
 
-	var got args
-	var handlerErr error
+	var (
+		got        args
+		handlerErr error
+	)
+
 	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 	AddPrompt(server, &mcp.Prompt{Name: "help"},
 		func(_ context.Context, _ *mcp.GetPromptRequest, a args) (*mcp.GetPromptResult, error) {
@@ -95,8 +99,10 @@ func TestOmittable_UnmarshalJSON_WrongType(t *testing.T) {
 	var v struct {
 		Age Omittable[int] `json:"age"`
 	}
+
 	err := json.Unmarshal([]byte(`{"age": "old"}`), &v)
 	require.ErrorContains(t, err, "failed to unmarshal omittable value")
+
 	_, ok := v.Age.Value()
 	assert.False(t, ok)
 }

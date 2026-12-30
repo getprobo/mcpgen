@@ -131,6 +131,7 @@ func TestGenerateMCPFileErrors(t *testing.T) {
 			if err == nil {
 				_, err = gen.typeGen.Generate("test")
 			}
+
 			require.ErrorContains(t, err, tt.wantErr)
 		})
 	}

@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"go.probo.inc/mcpgen/internal/config"
 )
@@ -99,6 +99,7 @@ func TestExtractURIParams(t *testing.T) {
 				t.Errorf("extractURIParams(%q) returned %d params, want %d", tt.template, len(got), len(tt.want))
 				return
 			}
+
 			for i, param := range got {
 				if paramName, ok := param["Name"].(string); ok {
 					if paramName != tt.want[i] {
@@ -231,6 +232,7 @@ func TestGetRequiredHandlerNames(t *testing.T) {
 		if !expected[name] {
 			t.Errorf("Unexpected handler name: %q", name)
 		}
+
 		delete(expected, name)
 	}
 
@@ -325,9 +327,11 @@ func TestLoadSchemasWithConfigMappings(t *testing.T) {
 	if _, exists := gen.typeGen.customMappings["Timestamp"]; !exists {
 		t.Error("Expected custom mapping for Timestamp from config")
 	}
+
 	if _, exists := gen.typeGen.customMappings["UUID"]; !exists {
 		t.Error("Expected custom mapping for UUID from config")
 	}
+
 	if _, exists := gen.typeGen.customMappings["User"]; !exists {
 		t.Error("Expected custom mapping for User from config")
 	}
@@ -397,42 +401,50 @@ func TestBuildServerTemplateData(t *testing.T) {
 	if data["ServerName"] != "test-server" {
 		t.Errorf("ServerName = %v, want test-server", data["ServerName"])
 	}
+
 	if data["ServerVersion"] != "1.0.0" {
 		t.Errorf("ServerVersion = %v, want 1.0.0", data["ServerVersion"])
 	}
 
-	tools, ok := data["Tools"].([]map[string]interface{})
+	tools, ok := data["Tools"].([]map[string]any)
 	if !ok {
 		t.Fatal("Tools should be []map[string]interface{}")
 	}
+
 	if len(tools) != 1 {
 		t.Errorf("Expected 1 tool, got %d", len(tools))
 	}
+
 	if tools[0]["Name"] != "create_task" {
 		t.Errorf("Tool name = %v, want create_task", tools[0]["Name"])
 	}
+
 	if tools[0]["HandlerName"] != "CreateTask" {
 		t.Errorf("Handler name = %v, want CreateTask", tools[0]["HandlerName"])
 	}
 
-	resources, ok := data["Resources"].([]map[string]interface{})
+	resources, ok := data["Resources"].([]map[string]any)
 	if !ok {
 		t.Fatal("Resources should be []map[string]interface{}")
 	}
+
 	if len(resources) != 1 {
 		t.Errorf("Expected 1 resource, got %d", len(resources))
 	}
+
 	if resources[0]["Name"] != "task" {
 		t.Errorf("Resource name = %v, want task", resources[0]["Name"])
 	}
 
-	prompts, ok := data["Prompts"].([]map[string]interface{})
+	prompts, ok := data["Prompts"].([]map[string]any)
 	if !ok {
 		t.Fatal("Prompts should be []map[string]interface{}")
 	}
+
 	if len(prompts) != 1 {
 		t.Errorf("Expected 1 prompt, got %d", len(prompts))
 	}
+
 	if prompts[0]["Name"] != "help" {
 		t.Errorf("Prompt name = %v, want help", prompts[0]["Name"])
 	}
@@ -440,6 +452,7 @@ func TestBuildServerTemplateData(t *testing.T) {
 	if data["HasResources"] != true {
 		t.Error("HasResources should be true")
 	}
+
 	if data["HasPrompts"] != true {
 		t.Error("HasPrompts should be true")
 	}
@@ -526,8 +539,8 @@ func TestGenerateModels(t *testing.T) {
 			Filename: "models.go",
 		},
 		Resolver: config.ResolverConfig{
-			Package:  "test",
-			Type:     "Resolver",
+			Package: "test",
+			Type:    "Resolver",
 		},
 		Models: config.ModelsConfig{
 			Models: map[string]config.TypeMapping{},
@@ -562,6 +575,7 @@ func TestGenerateModels(t *testing.T) {
 	if containsString(codeStr, "type Timestamp") {
 		t.Error("Should not generate Timestamp type (has go.probo.inc/mcpgen/type)")
 	}
+
 	if containsString(codeStr, "type UUID") {
 		t.Error("Should not generate UUID type (has go.probo.inc/mcpgen/type)")
 	}
@@ -573,6 +587,7 @@ func TestGenerateModels(t *testing.T) {
 	if !containsString(codeStr, `"time"`) {
 		t.Error("Should import time package")
 	}
+
 	if !containsString(codeStr, `"github.com/google/uuid"`) {
 		t.Error("Should import uuid package")
 	}
@@ -644,9 +659,11 @@ func TestFullGenerateWorkflow(t *testing.T) {
 	if !containsString(serverStr, "func New(") {
 		t.Error("server.go should contain New function")
 	}
+
 	if !containsString(serverStr, "mcp.NewServer") {
 		t.Error("server.go should use MCP SDK")
 	}
+
 	if !containsString(serverStr, "o.ServerOptions") {
 		t.Error("server.go should pass caller server options to the SDK")
 	}
@@ -718,9 +735,9 @@ func TestGenerateWithDifferentPackages(t *testing.T) {
 
 func TestCountOrphanedHandlers(t *testing.T) {
 	tests := []struct {
-		name   string
-		code   string
-		want   int
+		name string
+		code string
+		want int
 	}{
 		{
 			name: "no orphaned handlers",
@@ -808,6 +825,7 @@ func TestGenerateNewHandlersCode(t *testing.T) {
 				if code != "" {
 					t.Errorf("Expected empty code, got: %q", code)
 				}
+
 				return
 			}
 
@@ -842,9 +860,9 @@ func TestResolveAllRefs(t *testing.T) {
 				"WithExtensions": {
 					Type:   "string",
 					Format: "date-time",
-					Extra: map[string]interface{}{
-						"go.probo.inc/mcpgen/type":      "time.Time",
-						"x-custom-field": "value",
+					Extra: map[string]any{
+						"go.probo.inc/mcpgen/type": "time.Time",
+						"x-custom-field":           "value",
 					},
 				},
 				"NestedRef": {
@@ -863,19 +881,19 @@ func TestResolveAllRefs(t *testing.T) {
 	gen := New(cfg, spec)
 
 	tests := []struct {
-		name           string
-		schema         *config.Schema
-		wantType       string
-		wantNoRef      bool
-		wantNoExtras   bool
-		checkProperty  string
-		propertyType   string
+		name          string
+		schema        *config.Schema
+		wantType      string
+		wantNoRef     bool
+		wantNoExtras  bool
+		checkProperty string
+		propertyType  string
 	}{
 		{
-			name:         "nil schema",
-			schema:       nil,
-			wantType:     "",
-			wantNoRef:    true,
+			name:      "nil schema",
+			schema:    nil,
+			wantType:  "",
+			wantNoRef: true,
 		},
 		{
 			name: "simple ref resolution",
@@ -960,6 +978,7 @@ func TestResolveAllRefs(t *testing.T) {
 				if got != nil {
 					t.Errorf("resolveAllRefs(nil) should return nil")
 				}
+
 				return
 			}
 
@@ -971,7 +990,7 @@ func TestResolveAllRefs(t *testing.T) {
 				t.Errorf("Ref should be empty, got %q", got.Ref)
 			}
 
-			if tt.wantNoExtras && got.Extra != nil && len(got.Extra) > 0 {
+			if tt.wantNoExtras && len(got.Extra) > 0 {
 				t.Errorf("Extra fields should be removed, got %v", got.Extra)
 			}
 
@@ -980,14 +999,17 @@ func TestResolveAllRefs(t *testing.T) {
 					t.Error("Properties should not be nil")
 					return
 				}
+
 				prop, ok := got.Properties[tt.checkProperty]
 				if !ok {
 					t.Errorf("Property %q should exist", tt.checkProperty)
 					return
 				}
+
 				if prop.Type != tt.propertyType {
 					t.Errorf("Property %q type = %q, want %q", tt.checkProperty, prop.Type, tt.propertyType)
 				}
+
 				if prop.Ref != "" {
 					t.Errorf("Property %q should have ref resolved, got %q", tt.checkProperty, prop.Ref)
 				}
@@ -1053,6 +1075,7 @@ func TestResolveAllRefsInAllOf(t *testing.T) {
 		if s.Ref != "" {
 			t.Errorf("allOf[%d] should have ref resolved, got %q", i, s.Ref)
 		}
+
 		if s.Type != "object" {
 			t.Errorf("allOf[%d] type = %q, want object", i, s.Type)
 		}
@@ -1201,15 +1224,15 @@ func TestResolveAllRefsRemovesExtensions(t *testing.T) {
 		Components: config.Components{
 			Schemas: map[string]*config.Schema{
 				"TypeWithExtensions": {
-					Type:   "object",
-					Extra: map[string]interface{}{
+					Type: "object",
+					Extra: map[string]any{
 						"go.probo.inc/mcpgen/type": "custom.Type",
-						"x-custom":  "value",
+						"x-custom":                 "value",
 					},
 					Properties: map[string]*config.Schema{
 						"field": {
 							Type: "string",
-							Extra: map[string]interface{}{
+							Extra: map[string]any{
 								"x-validation": "required",
 							},
 						},
@@ -1231,7 +1254,7 @@ func TestResolveAllRefsRemovesExtensions(t *testing.T) {
 		t.Fatalf("resolveAllRefs() error = %v", err)
 	}
 
-	if got.Extra != nil && len(got.Extra) > 0 {
+	if len(got.Extra) > 0 {
 		t.Errorf("Extra should be removed from resolved schema, got %v", got.Extra)
 	}
 
@@ -1240,7 +1263,7 @@ func TestResolveAllRefsRemovesExtensions(t *testing.T) {
 	}
 
 	field := got.Properties["field"]
-	if field.Extra != nil && len(field.Extra) > 0 {
+	if len(field.Extra) > 0 {
 		t.Errorf("Extra should be removed from property, got %v", field.Extra)
 	}
 }
@@ -1387,4 +1410,3 @@ func (r *Resolver) CreateEventTool(ctx context.Context, req *mcp.CallToolRequest
 		})
 	}
 }
-

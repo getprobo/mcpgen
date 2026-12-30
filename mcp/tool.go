@@ -53,6 +53,7 @@ func AddTool[In, Out any](s *mcp.Server, t *mcp.Tool, h mcp.ToolHandlerFor[In, O
 			if err != nil {
 				return nil, out, fmt.Errorf("marshaling output: %w", err)
 			}
+
 			if err := checkJSON(output, data); err != nil {
 				return nil, out, fmt.Errorf("validating tool output: %w", err)
 			}
@@ -76,11 +77,13 @@ func relaxToolSchema(toolName string, field *any) *jsonschema.Schema {
 	if err != nil {
 		panic(fmt.Sprintf("AddTool %q: %v", toolName, err))
 	}
+
 	if !changed {
 		return nil
 	}
 
 	*field = relaxed
+
 	return original
 }
 
@@ -89,18 +92,21 @@ func publishSchemas(registered, original *mcp.Tool) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			result, err := next(ctx, method, req)
+
 			list, ok := result.(*mcp.ListToolsResult)
 			if err != nil || !ok || list == nil {
 				return result, err
 			}
 
 			published := *list
+
 			published.Tools = slices.Clone(list.Tools)
 			for i, tool := range published.Tools {
 				// The tool may have been replaced by another one since.
 				if tool.Name != original.Name || tool.InputSchema != registered.InputSchema {
 					continue
 				}
+
 				withSchemas := *tool
 				withSchemas.InputSchema = original.InputSchema
 				withSchemas.OutputSchema = original.OutputSchema
@@ -134,6 +140,7 @@ func relaxMultipleOf(s *jsonschema.Schema) (*jsonschema.Schema, bool, error) {
 	changed := false
 
 	var relax func(s *jsonschema.Schema, isChecked bool) (*jsonschema.Schema, error)
+
 	relax = func(s *jsonschema.Schema, isChecked bool) (*jsonschema.Schema, error) {
 		if s == nil {
 			return nil, nil
@@ -144,10 +151,12 @@ func relaxMultipleOf(s *jsonschema.Schema) (*jsonschema.Schema, bool, error) {
 			if *s.MultipleOf <= 0 {
 				return nil, fmt.Errorf("multipleOf must be greater than zero")
 			}
+
 			if isInexact(*s.MultipleOf) {
 				if !isChecked {
 					return nil, errUnsupportedMultipleOf
 				}
+
 				relaxed.MultipleOf = nil
 				changed = true
 			}
@@ -158,8 +167,10 @@ func relaxMultipleOf(s *jsonschema.Schema) (*jsonschema.Schema, bool, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", location, err)
 			}
+
 			return result, nil
 		})
+
 		return &relaxed, err
 	}
 
@@ -181,6 +192,7 @@ func hasUncheckedRef(s *jsonschema.Schema, isChecked bool) bool {
 	if s == nil {
 		return false
 	}
+
 	if s.Ref != "" && !isChecked {
 		return true
 	}
@@ -191,6 +203,7 @@ func hasUncheckedRef(s *jsonschema.Schema, isChecked bool) bool {
 		found = found || hasUncheckedRef(subSchema, isChecked && isCheckedLocation(s, location))
 		return subSchema, nil
 	})
+
 	return found
 }
 
@@ -200,11 +213,13 @@ func isCheckedLocation(s *jsonschema.Schema, location string) bool {
 	if strings.HasPrefix(location, "anyOf[") {
 		return isNullable(s)
 	}
+
 	for _, prefix := range []string{"property ", "patternProperties[", "additionalProperties", "items", "prefixItems[", "allOf[", "$defs["} {
 		if strings.HasPrefix(location, prefix) {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -219,10 +234,12 @@ func checkJSON(s *jsonschema.Schema, data []byte) error {
 	if len(data) == 0 {
 		return nil
 	}
+
 	var value any
 	if err := json.Unmarshal(data, &value); err != nil {
 		return err
 	}
+
 	return checkMultipleOf(s, s, value)
 }
 
@@ -238,11 +255,13 @@ func checkMultipleOf(root, s *jsonschema.Schema, value any) error {
 			return err
 		}
 	}
+
 	for _, subSchema := range s.AllOf {
 		if err := checkMultipleOf(root, subSchema, value); err != nil {
 			return err
 		}
 	}
+
 	if isNullable(s) {
 		for _, subSchema := range s.AnyOf {
 			if err := checkMultipleOf(root, subSchema, value); err != nil {
@@ -264,6 +283,7 @@ func checkMultipleOf(root, s *jsonschema.Schema, value any) error {
 			} else if i < len(s.ItemsArray) {
 				itemSchema = s.ItemsArray[i]
 			}
+
 			if err := checkMultipleOf(root, itemSchema, item); err != nil {
 				return fmt.Errorf("[%d]: %w", i, err)
 			}
@@ -287,14 +307,17 @@ func propertySchemas(s *jsonschema.Schema, name string) []*jsonschema.Schema {
 	if property, ok := s.Properties[name]; ok {
 		schemas = append(schemas, property)
 	}
+
 	for pattern, property := range s.PatternProperties {
 		// The SDK rejects the schema at startup if the pattern is invalid.
 		if matched, err := regexp.MatchString(pattern, name); err == nil && matched {
 			schemas = append(schemas, property)
 		}
 	}
+
 	if len(schemas) == 0 {
 		schemas = append(schemas, s.AdditionalProperties)
 	}
+
 	return schemas
 }

@@ -37,6 +37,7 @@ func New(cfg *config.Config, spec *config.MCPSpec) *Generator {
 	for schemaName := range cfg.Models.Models {
 		schemaNames = append(schemaNames, schemaName)
 	}
+
 	sort.Strings(schemaNames)
 
 	for _, schemaName := range schemaNames {
@@ -49,6 +50,7 @@ func New(cfg *config.Config, spec *config.MCPSpec) *Generator {
 		typeGen.Reserve(cfg.Resolver.Type, "the resolver")
 		typeGen.Reserve("New"+cfg.Resolver.Type, "the resolver")
 	}
+
 	if cfg.Model.Package == cfg.Exec.Package {
 		typeGen.Reserve("New", "the server")
 		typeGen.Reserve("ResolverInterface", "the server")
@@ -101,6 +103,7 @@ func (g *Generator) loadSchemas() error {
 	for name := range g.spec.Components.Schemas {
 		schemaNames = append(schemaNames, name)
 	}
+
 	sort.Strings(schemaNames)
 
 	for _, name := range schemaNames {
@@ -110,16 +113,19 @@ func (g *Generator) loadSchemas() error {
 			if err != nil {
 				return fmt.Errorf("failed to load schema %s: %w", name, err)
 			}
+
 			if goType := extractGoTypeAnnotation(s); goType != "" {
 				customMapping := parseTypeMapping(goType)
 				g.typeGen.AddCustomMapping(name, customMapping)
 			}
+
 			g.typeGen.AddSchema(name, s)
 		} else {
 			if goType := extractGoTypeAnnotation(schema); goType != "" {
 				customMapping := parseTypeMapping(goType)
 				g.typeGen.AddCustomMapping(name, customMapping)
 			}
+
 			g.typeGen.AddSchema(name, schema)
 		}
 	}
@@ -131,12 +137,14 @@ func (g *Generator) loadSchemas() error {
 			schemaVarName := handlerName + "ToolInputSchema"
 
 			var resolvedSchema *config.Schema
+
 			if config.IsSchemaRef(tool.InputSchema) {
 				if len(tool.InputSchema.Ref) > 0 && tool.InputSchema.Ref[0] == '#' {
 					resolved, err := g.spec.ResolveSchemaRef(tool.InputSchema.Ref)
 					if err != nil {
 						return fmt.Errorf("failed to resolve input schema ref for tool %s: %w", tool.Name, err)
 					}
+
 					// Keywords set next to the reference are kept.
 					resolvedSchema = tool.InputSchema
 					g.typeGen.addSchema(typeName, "input schema of tool "+tool.Name, resolved, true)
@@ -145,6 +153,7 @@ func (g *Generator) loadSchemas() error {
 					if err != nil {
 						return fmt.Errorf("failed to load input schema for tool %s: %w", tool.Name, err)
 					}
+
 					resolvedSchema = s
 					g.typeGen.addSchema(typeName, "input schema of tool "+tool.Name, s, true)
 				}
@@ -158,10 +167,12 @@ func (g *Generator) loadSchemas() error {
 				if err != nil {
 					return fmt.Errorf("failed to fully resolve schema for tool %s: %w", tool.Name, err)
 				}
+
 				schemaJSON, err := json.Marshal(fullyResolvedSchema)
 				if err != nil {
 					return fmt.Errorf("failed to marshal schema for tool %s: %w", tool.Name, err)
 				}
+
 				g.typeGen.AddSchemaVar(schemaVarName, string(schemaJSON))
 			}
 		}
@@ -173,12 +184,14 @@ func (g *Generator) loadSchemas() error {
 			schemaVarName := handlerName + "ToolOutputSchema"
 
 			var resolvedSchema *config.Schema
+
 			if config.IsSchemaRef(tool.OutputSchema) {
 				if len(tool.OutputSchema.Ref) > 0 && tool.OutputSchema.Ref[0] == '#' {
 					resolved, err := g.spec.ResolveSchemaRef(tool.OutputSchema.Ref)
 					if err != nil {
 						return fmt.Errorf("failed to resolve output schema ref for tool %s: %w", tool.Name, err)
 					}
+
 					// Keywords set next to the reference are kept.
 					resolvedSchema = tool.OutputSchema
 					g.typeGen.addSchema(typeName, "output schema of tool "+tool.Name, resolved, true)
@@ -187,6 +200,7 @@ func (g *Generator) loadSchemas() error {
 					if err != nil {
 						return fmt.Errorf("failed to load output schema for tool %s: %w", tool.Name, err)
 					}
+
 					resolvedSchema = s
 					g.typeGen.addSchema(typeName, "output schema of tool "+tool.Name, s, true)
 				}
@@ -200,13 +214,16 @@ func (g *Generator) loadSchemas() error {
 				if err != nil {
 					return fmt.Errorf("failed to fully resolve schema for tool %s: %w", tool.Name, err)
 				}
+
 				if schema.ContainsMCPFile(fullyResolvedSchema) {
 					return fmt.Errorf("output schema for tool %s: %s is only supported in input schemas", tool.Name, schema.MCPFileKeyword)
 				}
+
 				schemaJSON, err := json.Marshal(fullyResolvedSchema)
 				if err != nil {
 					return fmt.Errorf("failed to marshal schema for tool %s: %w", tool.Name, err)
 				}
+
 				g.typeGen.AddSchemaVar(schemaVarName, string(schemaJSON))
 			}
 		}
@@ -221,13 +238,17 @@ func (g *Generator) loadSchemas() error {
 					if err != nil {
 						return fmt.Errorf("failed to resolve schema ref for resource %s: %w", resource.Name, err)
 					}
+
 					g.typeGen.addSchema(typeName, "schema of resource "+resource.Name, resolvedSchema, false)
+
 					continue
 				}
+
 				s, err := g.schemaLoader.Load(resource.Schema.Ref)
 				if err != nil {
 					return fmt.Errorf("failed to load schema for resource %s: %w", resource.Name, err)
 				}
+
 				g.typeGen.addSchema(typeName, "schema of resource "+resource.Name, s, false)
 			} else {
 				g.typeGen.addSchema(typeName, "schema of resource "+resource.Name, resource.Schema, false)
@@ -286,10 +307,12 @@ func (g *Generator) resolveAllRefs(s *config.Schema) (*config.Schema, error) {
 			draft = component.Schema
 		}
 	}
+
 	if strings.Contains(draft, "draft-07") {
 		// The validator interprets some keywords differently in this draft.
 		result.Schema = draft
 	}
+
 	if len(defs) > 0 {
 		result.Defs = defs
 	}
@@ -303,13 +326,16 @@ func (g *Generator) isRecursiveRef(ref string) bool {
 	visited := make(map[string]bool)
 
 	var reaches func(s *config.Schema) bool
+
 	reaches = func(s *config.Schema) bool {
 		if s == nil {
 			return false
 		}
+
 		if s.Ref == ref {
 			return true
 		}
+
 		if s.Ref != "" && !visited[s.Ref] {
 			visited[s.Ref] = true
 			// Broken references are reported when they are inlined.
@@ -318,10 +344,12 @@ func (g *Generator) isRecursiveRef(ref string) bool {
 				return true
 			}
 		}
+
 		return slices.ContainsFunc(schema.SubSchemas(s), reaches)
 	}
 
 	resolved, err := g.spec.ResolveSchemaRef(ref)
+
 	return err == nil && reaches(resolved)
 }
 
@@ -339,6 +367,7 @@ func (g *Generator) inlineRefs(s *config.Schema, defs map[string]*config.Schema,
 	if s.Ref != "" && s.Ref[0] != '#' {
 		return s, nil
 	}
+
 	if s.DynamicRef != "" {
 		return nil, fmt.Errorf("$dynamicRef is not supported")
 	}
@@ -358,6 +387,7 @@ func (g *Generator) inlineRefs(s *config.Schema, defs map[string]*config.Schema,
 	result.Definitions = nil
 	// Comments are for the authors of the spec, not for clients.
 	result.Comment = ""
+
 	result.Extra = nil
 	if descriptor, ok := s.Extra[schema.MCPFileKeyword]; ok {
 		result.Extra = map[string]any{schema.MCPFileKeyword: descriptor}
@@ -368,6 +398,7 @@ func (g *Generator) inlineRefs(s *config.Schema, defs map[string]*config.Schema,
 		if err != nil {
 			return nil, fmt.Errorf("failed to resolve %s: %w", location, err)
 		}
+
 		return resolved, nil
 	})
 	if err != nil {
@@ -387,13 +418,17 @@ func (g *Generator) inlineRefs(s *config.Schema, defs map[string]*config.Schema,
 		name := strings.TrimPrefix(s.Ref, componentRefPrefix)
 		if _, ok := defs[name]; !ok {
 			defs[name] = nil // Stops the recursion while the definition is built.
+
 			definition, err := g.inlineRefs(component, defs, false)
 			if err != nil {
 				return nil, err
 			}
+
 			defs[name] = definition
 		}
+
 		result.Ref = "#/$defs/" + name
+
 		return &result, nil
 	}
 
@@ -401,6 +436,7 @@ func (g *Generator) inlineRefs(s *config.Schema, defs map[string]*config.Schema,
 	if err != nil {
 		return nil, err
 	}
+
 	return mergeRefSiblings(target, &result), nil
 }
 
@@ -419,11 +455,13 @@ func mergeRefSiblings(target, siblings *config.Schema) *config.Schema {
 
 	if !reflect.ValueOf(constraints).IsZero() {
 		merged := *siblings
+
 		merged.AllOf = append(merged.AllOf, target)
 		if merged.Type == "" && merged.Types == nil {
 			merged.Type = target.Type
 			merged.Types = target.Types
 		}
+
 		return &merged
 	}
 
@@ -431,18 +469,23 @@ func mergeRefSiblings(target, siblings *config.Schema) *config.Schema {
 	if siblings.Title != "" {
 		merged.Title = siblings.Title
 	}
+
 	if siblings.Description != "" {
 		merged.Description = siblings.Description
 	}
+
 	if siblings.Default != nil {
 		merged.Default = siblings.Default
 	}
+
 	if siblings.Examples != nil {
 		merged.Examples = siblings.Examples
 	}
+
 	merged.Deprecated = merged.Deprecated || siblings.Deprecated
 	merged.ReadOnly = merged.ReadOnly || siblings.ReadOnly
 	merged.WriteOnly = merged.WriteOnly || siblings.WriteOnly
+
 	return &merged
 }
 
@@ -456,6 +499,7 @@ func (g *Generator) generateModels() error {
 	if g.config.Model.Filename != "" {
 		modelsFile = g.config.Model.Filename
 	}
+
 	modelsPath := filepath.Join(g.config.Output, modelsFile)
 
 	dir := filepath.Dir(modelsPath)
@@ -468,6 +512,7 @@ func (g *Generator) generateModels() error {
 	}
 
 	fmt.Printf("Generated models: %s\n", modelsPath)
+
 	return nil
 }
 
@@ -493,6 +538,7 @@ func (g *Generator) generateServer() error {
 	if g.config.Exec.Filename != "" {
 		serverFile = g.config.Exec.Filename
 	}
+
 	serverPath := filepath.Join(g.config.Output, serverFile)
 
 	dir := filepath.Dir(serverPath)
@@ -505,6 +551,7 @@ func (g *Generator) generateServer() error {
 	}
 
 	fmt.Printf("Generated server: %s\n", serverPath)
+
 	return nil
 }
 
@@ -524,7 +571,7 @@ func (g *Generator) generateResolverStruct() error {
 		return fmt.Errorf("failed to parse resolver_struct template: %w", err)
 	}
 
-	data := map[string]interface{}{
+	data := map[string]any{
 		"Package":      g.config.Resolver.Package,
 		"ResolverType": g.config.Resolver.Type,
 	}
@@ -544,6 +591,7 @@ func (g *Generator) generateResolverStruct() error {
 	}
 
 	fmt.Printf("Generated resolver struct: %s\n", resolverFile)
+
 	return nil
 }
 
@@ -593,6 +641,7 @@ func (g *Generator) generateResolverFromTemplate(resolverFile string) error {
 	}
 
 	fmt.Printf("Generated resolver implementations: %s\n", resolverFile)
+
 	return nil
 }
 
@@ -611,6 +660,7 @@ func (g *Generator) updateResolverIncremental(resolverFile string) error {
 
 	// Identify which handlers are new
 	newHandlers := []string{}
+
 	for _, required := range requiredHandlers {
 		if _, exists := existingHandlers[required]; !exists {
 			newHandlers = append(newHandlers, required)
@@ -621,6 +671,7 @@ func (g *Generator) updateResolverIncremental(resolverFile string) error {
 	// generated anymore: they are moved to comments. Other methods of the
 	// resolver belong to the user and are left alone.
 	orphanedHandlers := make(map[string]*HandlerInfo)
+
 	for name, handler := range existingHandlers {
 		if handler.isGenerated && !contains(requiredHandlers, name) {
 			handler.IsOrphaned = true
@@ -651,6 +702,7 @@ func (g *Generator) updateResolverIncremental(resolverFile string) error {
 		if idx == -1 {
 			idx = len(contentStr)
 		}
+
 		contentStr = contentStr[:idx] + "\n" + newHandlersCode + "\n" + contentStr[idx:]
 	}
 
@@ -677,6 +729,7 @@ func (g *Generator) updateResolverIncremental(resolverFile string) error {
 	if len(newHandlers) > 0 {
 		updates = append(updates, fmt.Sprintf("added %d new", len(newHandlers)))
 	}
+
 	if len(orphanedHandlers) > 0 {
 		updates = append(updates, fmt.Sprintf("orphaned %d", len(orphanedHandlers)))
 	}
@@ -704,19 +757,21 @@ func extractOrphanedHandlerNames(resolverFile string) []string {
 	}
 
 	contentStr := string(content)
+
 	orphanedSectionStart := strings.Index(contentStr, orphanedSectionMarker)
 	if orphanedSectionStart == -1 {
 		return nil
 	}
 
 	orphanedSection := contentStr[orphanedSectionStart:]
+
 	var names []string
 
 	// Find all "// Orphaned: <HandlerName>" lines
-	lines := strings.Split(orphanedSection, "\n")
-	for _, line := range lines {
-		if strings.HasPrefix(line, "// Orphaned: ") {
-			name := strings.TrimPrefix(line, "// Orphaned: ")
+	lines := strings.SplitSeq(orphanedSection, "\n")
+	for line := range lines {
+		if after, ok := strings.CutPrefix(line, "// Orphaned: "); ok {
+			name := after
 			names = append(names, name)
 		}
 	}
@@ -725,12 +780,7 @@ func extractOrphanedHandlerNames(resolverFile string) []string {
 }
 
 func contains(slice []string, item string) bool {
-	for _, s := range slice {
-		if s == item {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(slice, item)
 }
 
 func (g *Generator) generateNewHandlersCode(handlerNames []string) (string, error) {
@@ -754,8 +804,9 @@ func (g *Generator) generateNewHandlersCode(handlerNames []string) (string, erro
 	}
 
 	// Filter tools (HandlerName in data + "Tool" suffix should match required names)
-	if tools, ok := data["Tools"].([]map[string]interface{}); ok {
-		filteredTools := []map[string]interface{}{}
+	if tools, ok := data["Tools"].([]map[string]any); ok {
+		filteredTools := []map[string]any{}
+
 		for _, tool := range tools {
 			if handlerName, ok := tool["HandlerName"].(string); ok {
 				if handlerSet[handlerName+"Tool"] {
@@ -763,12 +814,14 @@ func (g *Generator) generateNewHandlersCode(handlerNames []string) (string, erro
 				}
 			}
 		}
+
 		data["Tools"] = filteredTools
 	}
 
 	// Filter resources (HandlerName in data + "Resource" suffix should match required names)
-	if resources, ok := data["Resources"].([]map[string]interface{}); ok {
-		filteredResources := []map[string]interface{}{}
+	if resources, ok := data["Resources"].([]map[string]any); ok {
+		filteredResources := []map[string]any{}
+
 		for _, resource := range resources {
 			if handlerName, ok := resource["HandlerName"].(string); ok {
 				if handlerSet[handlerName+"Resource"] {
@@ -776,13 +829,15 @@ func (g *Generator) generateNewHandlersCode(handlerNames []string) (string, erro
 				}
 			}
 		}
+
 		data["Resources"] = filteredResources
 		data["HasResources"] = len(filteredResources) > 0
 	}
 
 	// Filter prompts (HandlerName in data + "Prompt" suffix should match required names)
-	if prompts, ok := data["Prompts"].([]map[string]interface{}); ok {
-		filteredPrompts := []map[string]interface{}{}
+	if prompts, ok := data["Prompts"].([]map[string]any); ok {
+		filteredPrompts := []map[string]any{}
+
 		for _, prompt := range prompts {
 			if handlerName, ok := prompt["HandlerName"].(string); ok {
 				if handlerSet[handlerName+"Prompt"] {
@@ -790,6 +845,7 @@ func (g *Generator) generateNewHandlersCode(handlerNames []string) (string, erro
 				}
 			}
 		}
+
 		data["Prompts"] = filteredPrompts
 		data["HasPrompts"] = len(filteredPrompts) > 0
 	}
@@ -840,6 +896,7 @@ func (r *{{ $.ResolverType }}) {{ .HandlerName }}Prompt(ctx context.Context, req
 	}
 
 	_ = tmpl // Keep using template for future enhancements
+
 	return buf.String(), nil
 }
 
@@ -861,7 +918,7 @@ func (g *Generator) getRequiredHandlerNames() []string {
 	return names
 }
 
-func (g *Generator) buildServerTemplateData() map[string]interface{} {
+func (g *Generator) buildServerTemplateData() map[string]any {
 	// Compute type prefix if model package is different from exec package
 	modelPackage := g.config.Model.Package
 	execPackage := g.config.Exec.Package
@@ -877,10 +934,11 @@ func (g *Generator) buildServerTemplateData() map[string]interface{} {
 		modelImportPath = g.computeModelImportPath()
 	}
 
-	tools := make([]map[string]interface{}, 0, len(g.spec.Tools))
+	tools := make([]map[string]any, 0, len(g.spec.Tools))
 	hasTypedTools := false
+
 	for _, tool := range g.spec.Tools {
-		toolData := map[string]interface{}{
+		toolData := map[string]any{
 			"Name":           tool.Name,
 			"Title":          tool.Title,
 			"Description":    tool.Description,
@@ -946,9 +1004,9 @@ func (g *Generator) buildServerTemplateData() map[string]interface{} {
 		tools = append(tools, toolData)
 	}
 
-	resources := make([]map[string]interface{}, 0, len(g.spec.Resources))
+	resources := make([]map[string]any, 0, len(g.spec.Resources))
 	for _, resource := range g.spec.Resources {
-		resData := map[string]interface{}{
+		resData := map[string]any{
 			"Name":           resource.Name,
 			"Description":    resource.Description,
 			"HandlerName":    toHandlerName(resource.Name),
@@ -968,18 +1026,18 @@ func (g *Generator) buildServerTemplateData() map[string]interface{} {
 		resources = append(resources, resData)
 	}
 
-	prompts := make([]map[string]interface{}, 0, len(g.spec.Prompts))
+	prompts := make([]map[string]any, 0, len(g.spec.Prompts))
 	for _, prompt := range g.spec.Prompts {
-		args := make([]map[string]interface{}, 0, len(prompt.Arguments))
+		args := make([]map[string]any, 0, len(prompt.Arguments))
 		for _, arg := range prompt.Arguments {
-			args = append(args, map[string]interface{}{
+			args = append(args, map[string]any{
 				"Name":        arg.Name,
 				"Description": arg.Description,
 				"Required":    arg.Required,
 			})
 		}
 
-		promptData := map[string]interface{}{
+		promptData := map[string]any{
 			"Name":           prompt.Name,
 			"Description":    prompt.Description,
 			"HandlerName":    toHandlerName(prompt.Name),
@@ -997,7 +1055,7 @@ func (g *Generator) buildServerTemplateData() map[string]interface{} {
 		prompts = append(prompts, promptData)
 	}
 
-	data := map[string]interface{}{
+	data := map[string]any{
 		"Package":       g.config.Exec.Package,
 		"ServerName":    g.spec.Info.Title,
 		"ServerVersion": g.spec.Info.Version,
@@ -1018,6 +1076,7 @@ func (g *Generator) buildServerTemplateData() map[string]interface{} {
 			"Alias": "",
 		})
 	}
+
 	// Never import resolver package - use interfaces to avoid circular imports
 	if len(imports) > 0 {
 		data["Imports"] = imports
@@ -1026,7 +1085,7 @@ func (g *Generator) buildServerTemplateData() map[string]interface{} {
 	return data
 }
 
-func (g *Generator) buildResolverTemplateData() map[string]interface{} {
+func (g *Generator) buildResolverTemplateData() map[string]any {
 	// Resolver template data is similar to server template data, but uses resolver package
 	modelPackage := g.config.Model.Package
 	resolverPackage := g.config.Resolver.Package
@@ -1042,10 +1101,11 @@ func (g *Generator) buildResolverTemplateData() map[string]interface{} {
 		modelImportPath = g.computeModelImportPath()
 	}
 
-	tools := make([]map[string]interface{}, 0, len(g.spec.Tools))
+	tools := make([]map[string]any, 0, len(g.spec.Tools))
 	hasTypedTools := false
+
 	for _, tool := range g.spec.Tools {
-		toolData := map[string]interface{}{
+		toolData := map[string]any{
 			"Name":           tool.Name,
 			"Title":          tool.Title,
 			"Description":    tool.Description,
@@ -1080,9 +1140,9 @@ func (g *Generator) buildResolverTemplateData() map[string]interface{} {
 		tools = append(tools, toolData)
 	}
 
-	resources := make([]map[string]interface{}, 0, len(g.spec.Resources))
+	resources := make([]map[string]any, 0, len(g.spec.Resources))
 	for _, resource := range g.spec.Resources {
-		resData := map[string]interface{}{
+		resData := map[string]any{
 			"Name":           resource.Name,
 			"Description":    resource.Description,
 			"HandlerName":    toHandlerName(resource.Name),
@@ -1102,18 +1162,18 @@ func (g *Generator) buildResolverTemplateData() map[string]interface{} {
 		resources = append(resources, resData)
 	}
 
-	prompts := make([]map[string]interface{}, 0, len(g.spec.Prompts))
+	prompts := make([]map[string]any, 0, len(g.spec.Prompts))
 	for _, prompt := range g.spec.Prompts {
-		args := make([]map[string]interface{}, 0, len(prompt.Arguments))
+		args := make([]map[string]any, 0, len(prompt.Arguments))
 		for _, arg := range prompt.Arguments {
-			args = append(args, map[string]interface{}{
+			args = append(args, map[string]any{
 				"Name":        arg.Name,
 				"Description": arg.Description,
 				"Required":    arg.Required,
 			})
 		}
 
-		promptData := map[string]interface{}{
+		promptData := map[string]any{
 			"Name":           prompt.Name,
 			"Description":    prompt.Description,
 			"HandlerName":    toHandlerName(prompt.Name),
@@ -1131,7 +1191,7 @@ func (g *Generator) buildResolverTemplateData() map[string]interface{} {
 		prompts = append(prompts, promptData)
 	}
 
-	data := map[string]interface{}{
+	data := map[string]any{
 		"Package":       g.config.Resolver.Package,
 		"ServerName":    g.spec.Info.Title,
 		"ServerVersion": g.spec.Info.Version,
@@ -1147,6 +1207,7 @@ func (g *Generator) buildResolverTemplateData() map[string]interface{} {
 	// Add model package import if different from resolver package
 	if modelPackage != resolverPackage && modelImportPath != "" {
 		var imports []map[string]string
+
 		imports = append(imports, map[string]string{
 			"Path":  modelImportPath,
 			"Alias": "",
@@ -1245,6 +1306,7 @@ func findClosestGoMod(startDir string) (modulePath string, moduleRoot string, er
 			// Reached the root directory
 			return "", "", fmt.Errorf("no go.mod found in any parent directory of %s", absDir)
 		}
+
 		currentDir = parent
 	}
 }
@@ -1258,15 +1320,16 @@ func (g *Generator) generateSchemaCode(s *config.Schema) string {
 	return fmt.Sprintf("mustUnmarshalSchema(`%s`)", string(schemaJSON))
 }
 
-func extractURIParams(uriTemplate string) []map[string]interface{} {
-	var params []map[string]interface{}
+func extractURIParams(uriTemplate string) []map[string]any {
+	var params []map[string]any
+
 	start := -1
 	for i, ch := range uriTemplate {
 		if ch == '{' {
 			start = i + 1
 		} else if ch == '}' && start >= 0 {
 			paramName := uriTemplate[start:i]
-			params = append(params, map[string]interface{}{
+			params = append(params, map[string]any{
 				"Name":        paramName,
 				"Description": fmt.Sprintf("Parameter from URI template: %s", paramName),
 			})
@@ -1327,6 +1390,7 @@ func parseTypeMapping(modelStr string) *CustomTypeMapping {
 			if importPath, ok := stdPackages[parts[0]]; ok {
 				mapping.ImportPath = importPath
 			}
+
 			mapping.GoType = modelStr
 		}
 	}

@@ -25,14 +25,17 @@ func TestGeneratedServer(t *testing.T) {
 
 	write := func(name string, content []byte) {
 		t.Helper()
+
 		path := filepath.Join(dir, name)
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 		require.NoError(t, os.WriteFile(path, content, 0o644))
 	}
 	read := func(path string) []byte {
 		t.Helper()
+
 		content, err := os.ReadFile(path)
 		require.NoError(t, err)
+
 		return content
 	}
 
@@ -61,6 +64,7 @@ func TestGeneratedServer(t *testing.T) {
 
 	cmd := exec.Command("go", "test", "-mod=mod", "./...")
 	cmd.Dir = dir
+
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=")
 	output, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", output)

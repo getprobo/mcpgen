@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewResolverParser(t *testing.T) {
@@ -48,8 +48,10 @@ func ( {  // invalid syntax
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var testFile string
+
 			if tt.setupFile {
 				tmpDir := t.TempDir()
+
 				testFile = filepath.Join(tmpDir, "resolver.go")
 				if err := os.WriteFile(testFile, []byte(tt.content), 0644); err != nil {
 					t.Fatalf("Failed to write test file: %v", err)
@@ -68,6 +70,7 @@ func ( {  // invalid syntax
 				if err != nil {
 					t.Errorf("Unexpected error: %v", err)
 				}
+
 				if parser == nil {
 					t.Error("Expected parser but got nil")
 				}
@@ -198,6 +201,7 @@ func (r *toolResolver) HandlePointer(ctx context.Context) error {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
+
 			testFile := filepath.Join(tmpDir, "resolver.go")
 			if err := os.WriteFile(testFile, []byte(tt.content), 0644); err != nil {
 				t.Fatalf("Failed to write test file: %v", err)
@@ -214,6 +218,7 @@ func (r *toolResolver) HandlePointer(ctx context.Context) error {
 				if err == nil {
 					t.Error("Expected error but got nil")
 				}
+
 				return
 			}
 
@@ -236,9 +241,11 @@ func (r *toolResolver) HandlePointer(ctx context.Context) error {
 				if handler.Name != name {
 					t.Errorf("Handler name mismatch: got %q, want %q", handler.Name, name)
 				}
+
 				if handler.SourceCode == "" {
 					t.Errorf("Handler %q has empty source code", name)
 				}
+
 				if !strings.Contains(handler.RecvType, "Resolver") {
 					t.Errorf("Handler %q has unexpected receiver type: %q", name, handler.RecvType)
 				}
@@ -249,10 +256,10 @@ func (r *toolResolver) HandlePointer(ctx context.Context) error {
 
 func TestFormatOrphanedHandlers(t *testing.T) {
 	tests := []struct {
-		name     string
-		handlers map[string]*HandlerInfo
+		name         string
+		handlers     map[string]*HandlerInfo
 		wantContains []string
-		isEmpty  bool
+		isEmpty      bool
 	}{
 		{
 			name: "single orphaned handler",
@@ -320,6 +327,7 @@ func TestFormatOrphanedHandlers(t *testing.T) {
 				if result != "" {
 					t.Errorf("Expected empty result, got: %q", result)
 				}
+
 				return
 			}
 
@@ -334,7 +342,7 @@ func TestFormatOrphanedHandlers(t *testing.T) {
 				}
 			}
 
-		assert.Contains(t, result, "Orphaned Handlers", "Result should contain orphaned handlers header")
+			assert.Contains(t, result, "Orphaned Handlers", "Result should contain orphaned handlers header")
 		})
 	}
 }
@@ -399,6 +407,7 @@ func (r *toolResolver) HandleTest(ctx context.Context) error {
 	if !strings.Contains(handler.SourceCode, "func (r *Resolver) HandleTest") {
 		t.Errorf("Source code should contain transformed function signature, got: %s", handler.SourceCode)
 	}
+
 	assert.Contains(t, handler.SourceCode, "return nil", "Source code should contain function body")
 	assert.Contains(t, handler.SourceCode, "x := 42", "Source code should contain function body statements")
 }

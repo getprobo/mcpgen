@@ -66,7 +66,9 @@ func (o Omittable[T]) Value() (T, bool) {
 	if o.value != nil {
 		return *o.value, true
 	}
+
 	var zero T
+
 	return zero, false
 }
 
@@ -74,7 +76,9 @@ func (o Omittable[T]) ValueOrZero() T {
 	if o.value != nil {
 		return *o.value
 	}
+
 	var zero T
+
 	return zero
 }
 
@@ -99,6 +103,7 @@ func (o *Omittable[T]) UnmarshalJSON(data []byte) error {
 	}
 
 	o.value = &value
+
 	return nil
 }
 
@@ -108,7 +113,6 @@ func (o Omittable[T]) MarshalJSON() ([]byte, error) {
 	// if you need omitempty to work correctly. With value types, omitempty
 	// doesn't work well with custom MarshalJSON.
 	// For MCP use cases (unmarshaling input), this is not typically an issue.
-
 	if !o.isSet || o.value == nil {
 		return []byte("null"), nil
 	}

@@ -33,6 +33,7 @@ func DefaultRecoverFunc(_ context.Context, err any) error {
 	fmt.Fprintln(os.Stderr, err)
 	fmt.Fprintln(os.Stderr)
 	debug.PrintStack()
+
 	return errInternal
 }
 
@@ -73,9 +74,11 @@ func ApplyOptions(opts []Option) Options {
 	for _, opt := range opts {
 		opt(&o)
 	}
+
 	if o.RecoverFunc == nil {
 		o.RecoverFunc = DefaultRecoverFunc
 	}
+
 	return o
 }
 
@@ -85,5 +88,6 @@ func (o *Options) Recover(ctx context.Context, r any) error {
 	if err := o.RecoverFunc(ctx, r); err != nil {
 		return err
 	}
+
 	return errInternal
 }

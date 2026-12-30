@@ -15,6 +15,7 @@ func TestLoadRejectsUnknownConfigKeys(t *testing.T) {
 	} {
 		t.Run(file, func(t *testing.T) {
 			dir := writeFiles(t, map[string]string{file: content, "schema.yaml": minimalSpecYAML})
+
 			_, _, err := Load(filepath.Join(dir, file))
 			for _, want := range []string{
 				"unknown key server (did you mean exec?)",
@@ -33,6 +34,7 @@ func TestLoadModels(t *testing.T) {
 	load := func(t *testing.T, config string) (*Config, error) {
 		dir := writeFiles(t, map[string]string{"mcpgen.json": config, "schema.yaml": spec})
 		cfg, _, err := Load(filepath.Join(dir, "mcpgen.json"))
+
 		return cfg, err
 	}
 
@@ -51,6 +53,7 @@ func TestLoadMCPSpecReportsAllMistakes(t *testing.T) {
 	load := func(t *testing.T, content string) error {
 		dir := writeFiles(t, map[string]string{"spec.yaml": content})
 		_, err := LoadMCPSpec(filepath.Join(dir, "spec.yaml"))
+
 		return err
 	}
 

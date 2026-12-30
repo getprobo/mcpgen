@@ -36,6 +36,7 @@ resources:
 	} {
 		assert.ErrorContains(t, err, want)
 	}
+
 	assert.NotContains(t, err.Error(), "tool fine")
 	assert.NoDirExists(t, output, "nothing is written")
 }

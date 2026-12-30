@@ -19,6 +19,7 @@ func generateSpec(t *testing.T, spec, cfg string) (string, error) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "mcpgen.yaml"), []byte(cfg), 0o644))
 	loadedConfig, loadedSpec, err := config.Load(filepath.Join(dir, "mcpgen.yaml"))
 	require.NoError(t, err)
+
 	return filepath.Join(dir, "generated"), New(loadedConfig, loadedSpec).Generate()
 }
 
@@ -121,6 +122,7 @@ tools: [{name: run, inputSchema: {$ref: "#/components/schemas/RunInput"}}]`,
 			for _, want := range tt.want {
 				assert.ErrorContains(t, err, want)
 			}
+
 			assert.NoDirExists(t, output, "nothing is written")
 		})
 	}
@@ -140,6 +142,7 @@ tools: [{name: run, inputSchema: {$ref: "#/components/schemas/RunInput"}}]`, "")
 
 	models, err := os.ReadFile(filepath.Join(output, "models.go"))
 	require.NoError(t, err)
+
 	for _, declaration := range []string{"type RunInput struct", "type Address struct", "type UserStatus string"} {
 		assert.Equal(t, 1, strings.Count(string(models), declaration), declaration)
 	}

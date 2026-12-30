@@ -30,6 +30,7 @@ func exportedName(parts []string) string {
 		// Digits, and letters of scripts that have no upper case.
 		return "X" + name
 	}
+
 	return name
 }
 
@@ -38,6 +39,7 @@ func toPascalCase(name string) string {
 	for i, part := range parts {
 		parts[i] = upperFirst(part)
 	}
+
 	return exportedName(parts)
 }
 
@@ -58,6 +60,7 @@ func isValidJSONName(name string) bool {
 			return false
 		}
 	}
+
 	return name != ""
 }
 
@@ -68,16 +71,19 @@ func (g *Generator) checkNames() error {
 
 	check := func(kind, suffix string, names []string) {
 		handlers := make(map[string]string)
+
 		for _, name := range names {
 			handler := toHandlerName(name)
 			if handler == "" {
 				errs = append(errs, fmt.Errorf("%s %q: name must contain a letter or a digit", kind, name))
 				continue
 			}
+
 			if other, ok := handlers[handler]; ok {
 				errs = append(errs, fmt.Errorf("%ss %q and %q have the same handler name %s%s: rename one of them", kind, other, name, handler, suffix))
 				continue
 			}
+
 			handlers[handler] = name
 		}
 	}
@@ -86,12 +92,15 @@ func (g *Generator) checkNames() error {
 	for _, tool := range g.spec.Tools {
 		tools = append(tools, tool.Name)
 	}
+
 	for _, resource := range g.spec.Resources {
 		resources = append(resources, resource.Name)
 	}
+
 	for _, prompt := range g.spec.Prompts {
 		prompts = append(prompts, prompt.Name)
 	}
+
 	check("tool", "Tool", tools)
 	check("resource", "Resource", resources)
 	check("prompt", "Prompt", prompts)
@@ -110,11 +119,13 @@ type declaration struct {
 // be used in place of the other, which is reported by Generate.
 func (g *TypeGenerator) declare(name, code string) bool {
 	var lines []string
+
 	for line := range strings.Lines(code) {
 		if !strings.HasPrefix(strings.TrimSpace(line), "//") {
 			lines = append(lines, line)
 		}
 	}
+
 	code = strings.Join(lines, "")
 
 	previous, ok := g.declared[name]
@@ -122,10 +133,13 @@ func (g *TypeGenerator) declare(name, code string) bool {
 		g.declared[name] = declaration{path: g.path, code: code}
 		return true
 	}
+
 	if previous.code == code {
 		return true
 	}
+
 	g.addProblem("%s and %s need different definitions of the Go name %s: rename one of them, or its title", previous.path, g.path, name)
+
 	return false
 }
 

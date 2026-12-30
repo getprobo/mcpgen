@@ -73,6 +73,7 @@ func TestGenerateEscapesTitlesAndDescriptions(t *testing.T) {
 
 func writeSpec(t *testing.T, path string, spec map[string]any) {
 	t.Helper()
+
 	data, err := yaml.Marshal(spec)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(path, data, 0o644))
@@ -81,6 +82,7 @@ func writeSpec(t *testing.T, path string, spec map[string]any) {
 // generateForEscaping runs the full generator and returns the server and models file paths.
 func generateForEscaping(t *testing.T, specPath, outputDir string) (string, string) {
 	t.Helper()
+
 	spec, err := config.LoadMCPSpec(specPath)
 	require.NoError(t, err, "Failed to load spec")
 
@@ -104,6 +106,7 @@ func generateForEscaping(t *testing.T, specPath, outputDir string) (string, stri
 	}
 
 	require.NoError(t, New(cfg, spec).Generate(), "Generate() failed")
+
 	return filepath.Join(outputDir, "server.go"), filepath.Join(outputDir, "models.go")
 }
 
@@ -111,24 +114,30 @@ func generateForEscaping(t *testing.T, specPath, outputDir string) (string, stri
 // assigned to the composite-literal field key in the Go file at path.
 func stringLiterals(t *testing.T, path, key string) []string {
 	t.Helper()
+
 	file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
 	require.NoError(t, err, "Generated file does not parse")
 
 	var values []string
+
 	ast.Inspect(file, func(n ast.Node) bool {
 		kv, ok := n.(*ast.KeyValueExpr)
 		if !ok {
 			return true
 		}
+
 		if id, ok := kv.Key.(*ast.Ident); ok && id.Name == key {
 			if lit, ok := kv.Value.(*ast.BasicLit); ok && lit.Kind == token.STRING {
 				value, err := strconv.Unquote(lit.Value)
 				require.NoError(t, err)
+
 				values = append(values, value)
 			}
 		}
+
 		return true
 	})
+
 	return values
 }
 
@@ -136,27 +145,33 @@ func stringLiterals(t *testing.T, path, key string) []string {
 // mcp.MustUnmarshalSchema for varName and returns the description of property.
 func schemaPropertyDescription(t *testing.T, path, varName, property string) string {
 	t.Helper()
+
 	file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
 	require.NoError(t, err, "Generated file does not parse")
 
 	var schemaJSON string
+
 	ast.Inspect(file, func(n ast.Node) bool {
 		spec, ok := n.(*ast.ValueSpec)
 		if !ok {
 			return true
 		}
+
 		for i, id := range spec.Names {
 			if id.Name != varName || i >= len(spec.Values) {
 				continue
 			}
+
 			call, ok := spec.Values[i].(*ast.CallExpr)
 			require.True(t, ok, "%s is not a call", varName)
 			require.Len(t, call.Args, 1)
 			lit, ok := call.Args[0].(*ast.BasicLit)
 			require.True(t, ok, "%s argument is not a literal", varName)
+
 			schemaJSON, err = strconv.Unquote(lit.Value)
 			require.NoError(t, err)
 		}
+
 		return true
 	})
 	require.NotEmpty(t, schemaJSON, "%s not found in %s", varName, path)
@@ -167,5 +182,6 @@ func schemaPropertyDescription(t *testing.T, path, varName, property string) str
 		} `json:"properties"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(schemaJSON), &schema))
+
 	return schema.Properties[property].Description
 }

@@ -248,6 +248,7 @@ func TestGeneratedCodeCompiles(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			specPath := filepath.Join("testdata", tc.specFile)
+
 			spec, err := config.LoadMCPSpec(specPath)
 			if err != nil {
 				t.Fatalf("Failed to load spec: %v", err)
@@ -279,4 +280,3 @@ func TestGeneratedCodeCompiles(t *testing.T) {
 		})
 	}
 }
-

@@ -15,6 +15,7 @@ func MustUnmarshalSchema(schemaJSON string) *jsonschema.Schema {
 	if err := json.Unmarshal([]byte(schemaJSON), &schema); err != nil {
 		panic("invalid schema JSON: " + err.Error())
 	}
+
 	return &schema
 }
 
@@ -67,6 +68,7 @@ func AddPrompt[Args any](s *mcp.Server, p *mcp.Prompt, h PromptHandlerFor[Args])
 			if err != nil {
 				return nil, err
 			}
+
 			if err := json.Unmarshal(argsBytes, &args); err != nil {
 				return nil, err
 			}

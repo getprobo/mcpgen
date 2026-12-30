@@ -140,8 +140,10 @@ func TestGetMCPFile(t *testing.T) {
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				assert.Nil(t, file)
+
 				return
 			}
+
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, file)
 		})
@@ -167,11 +169,13 @@ func TestGetMCPFileSchemaType(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.schema.Extra = map[string]any{MCPFileKeyword: map[string]any{}}
+
 			file, err := GetMCPFile(&tt.schema)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				return
 			}
+
 			require.NoError(t, err)
 			assert.Equal(t, &MCPFile{}, file)
 		})
@@ -212,6 +216,7 @@ func TestLoader(t *testing.T) {
 	dir := t.TempDir()
 	valid := filepath.Join(dir, "user.json")
 	invalid := filepath.Join(dir, "invalid.json")
+
 	require.NoError(t, os.WriteFile(valid, []byte(`{"type": "object"}`), 0o644))
 	require.NoError(t, os.WriteFile(invalid, []byte(`{`), 0o644))
 
@@ -266,7 +271,9 @@ func TestMapSubSchemasCoversAllFields(t *testing.T) {
 		}
 
 		child := &Schema{Title: "before"}
+
 		var value any
+
 		switch reflect.New(field.Type).Elem().Interface().(type) {
 		case *Schema:
 			value = child

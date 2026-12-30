@@ -56,19 +56,16 @@ func GetType(s *Schema) string {
 	if s.Type != "" {
 		return s.Type
 	}
+
 	if len(s.Types) > 0 {
 		return s.Types[0]
 	}
+
 	return ""
 }
 
 func IsRequired(s *Schema, propName string) bool {
-	for _, req := range s.Required {
-		if req == propName {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(s.Required, propName)
 }
 
 // MCPFileKeyword is the io.modelcontextprotocol/files JSON Schema keyword
@@ -104,6 +101,7 @@ func GetMCPFile(s *Schema) (*MCPFile, error) {
 
 	if len(s.Types) > 0 {
 		hasObject := false
+
 		for _, schemaType := range s.Types {
 			switch schemaType {
 			case "object":
@@ -113,6 +111,7 @@ func GetMCPFile(s *Schema) (*MCPFile, error) {
 				return nil, fmt.Errorf("%s is only supported on object schemas, got %q", MCPFileKeyword, s.Types)
 			}
 		}
+
 		if !hasObject {
 			return nil, fmt.Errorf("%s is only supported on object schemas, got %q", MCPFileKeyword, s.Types)
 		}
@@ -127,7 +126,9 @@ func GetMCPFile(s *Schema) (*MCPFile, error) {
 	for key := range descriptor {
 		keys = append(keys, key)
 	}
+
 	sort.Strings(keys)
+
 	for _, key := range keys {
 		if key != "accept" && key != "maxSize" {
 			return nil, fmt.Errorf("%s has unknown key %q", MCPFileKeyword, key)
@@ -143,6 +144,7 @@ func GetMCPFile(s *Schema) (*MCPFile, error) {
 			if mimeType == "" {
 				return nil, fmt.Errorf("%s.accept entries must not be empty", MCPFileKeyword)
 			}
+
 			file.Accept = append(file.Accept, mimeType)
 		}
 	case []any:
@@ -151,6 +153,7 @@ func GetMCPFile(s *Schema) (*MCPFile, error) {
 			if !ok || mimeType == "" {
 				return nil, fmt.Errorf("%s.accept entries must be non-empty strings", MCPFileKeyword)
 			}
+
 			file.Accept = append(file.Accept, mimeType)
 		}
 	default:
@@ -167,16 +170,19 @@ func GetMCPFile(s *Schema) (*MCPFile, error) {
 		if maxSize != math.Trunc(maxSize) {
 			return nil, fmt.Errorf("%s.maxSize must be an integer", MCPFileKeyword)
 		}
+
 		// float64(math.MaxInt64) rounds up to 2^63, which overflows int64.
 		if math.Abs(maxSize) >= math.MaxInt64 {
 			return nil, fmt.Errorf("%s.maxSize is out of range", MCPFileKeyword)
 		}
+
 		file.MaxSize = int64(maxSize)
 	case json.Number:
 		parsed, err := maxSize.Int64()
 		if err != nil {
 			return nil, fmt.Errorf("%s.maxSize must be an integer: %w", MCPFileKeyword, err)
 		}
+
 		file.MaxSize = parsed
 	default:
 		return nil, fmt.Errorf("%s.maxSize must be an integer", MCPFileKeyword)
@@ -214,10 +220,12 @@ func MapSubSchemas(s *Schema, fn func(location string, subSchema *Schema) (*Sche
 		if *field.subSchema == nil {
 			continue
 		}
+
 		mapped, err := fn(field.location, *field.subSchema)
 		if err != nil {
 			return err
 		}
+
 		*field.subSchema = mapped
 	}
 
@@ -237,6 +245,7 @@ func MapSubSchemas(s *Schema, fn func(location string, subSchema *Schema) (*Sche
 			if err != nil {
 				return err
 			}
+
 			(*field.subSchemas)[i] = mapped
 		}
 	}
@@ -259,6 +268,7 @@ func MapSubSchemas(s *Schema, fn func(location string, subSchema *Schema) (*Sche
 			if err != nil {
 				return err
 			}
+
 			(*field.subSchemas)[name] = mapped
 		}
 	}
@@ -275,6 +285,7 @@ func SubSchemas(s *Schema) []*Schema {
 		if subSchema != nil {
 			subSchemas = append(subSchemas, subSchema)
 		}
+
 		return subSchema, nil
 	})
 

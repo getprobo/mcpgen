@@ -16,8 +16,10 @@ import (
 
 func parseSchema(t *testing.T, schemaJSON string) *config.Schema {
 	t.Helper()
+
 	s := &config.Schema{}
 	require.NoError(t, json.Unmarshal([]byte(schemaJSON), s))
+
 	return s
 }
 
@@ -90,8 +92,10 @@ func TestLoadSchemasFromFiles(t *testing.T) {
 	dir := t.TempDir()
 	plain := filepath.Join(dir, "plain.json")
 	mapped := filepath.Join(dir, "mapped.json")
+
 	require.NoError(t, os.WriteFile(plain, []byte(`{"type": "object", "properties": {"id": {"type": "string"}}}`), 0o644))
 	require.NoError(t, os.WriteFile(mapped, []byte(`{"type": "string", "go.probo.inc/mcpgen/type": "time.Time"}`), 0o644))
+
 	ref := &config.Schema{Ref: plain}
 
 	gen := New(&config.Config{}, &config.MCPSpec{
@@ -107,9 +111,11 @@ func TestLoadSchemasFromFiles(t *testing.T) {
 
 	code, err := gen.typeGen.Generate("test")
 	require.NoError(t, err)
+
 	for _, name := range []string{"Plain", "RunInput", "RunOutput", "ItemContent"} {
 		assert.Contains(t, string(code), "type "+name+" struct")
 	}
+
 	assert.NotContains(t, string(code), "type Mapped")
 }
 
@@ -169,6 +175,7 @@ func TestLoadSchemasErrors(t *testing.T) {
 
 func TestResolveAllRefsReportsLocation(t *testing.T) {
 	const missing = `{"$ref": "#/components/schemas/Missing"}`
+
 	gen := New(&config.Config{}, &config.MCPSpec{})
 
 	for wantErr, schemaJSON := range map[string]string{
@@ -286,6 +293,7 @@ func TestGeneratePreservesUserCode(t *testing.T) {
 	read := func(path string) string {
 		content, err := os.ReadFile(path)
 		require.NoError(t, err)
+
 		return string(content)
 	}
 
@@ -294,6 +302,7 @@ func TestGeneratePreservesUserCode(t *testing.T) {
 	// The user edits both files.
 	const userStruct = "package generated\n\ntype Resolver struct{ DB string }\n"
 	require.NoError(t, os.WriteFile(filepath.Join(output, "resolver.go"), []byte(userStruct), 0o644))
+
 	edited := read(resolvers) + "\nfunc helper() string { return \"mine\" }\n"
 	require.NoError(t, os.WriteFile(resolvers, []byte(edited), 0o644))
 
@@ -341,19 +350,23 @@ func TestFindClosestGoMod(t *testing.T) {
 	root := t.TempDir()
 	nested := filepath.Join(root, "a", "b")
 	require.NoError(t, os.MkdirAll(nested, 0o755))
+
 	goMod := filepath.Join(root, "go.mod")
 
 	require.NoError(t, os.WriteFile(goMod, []byte("module example.com/app\n"), 0o644))
+
 	modulePath, moduleRoot, err := findClosestGoMod(nested)
 	require.NoError(t, err)
 	assert.Equal(t, "example.com/app", modulePath)
 	assert.Equal(t, root, moduleRoot)
 
 	require.NoError(t, os.WriteFile(goMod, []byte("go 1.26\n"), 0o644))
+
 	_, _, err = findClosestGoMod(nested)
 	require.ErrorContains(t, err, "no module directive found")
 
 	require.NoError(t, os.WriteFile(goMod, []byte("???"), 0o644))
+
 	_, _, err = findClosestGoMod(nested)
 	require.ErrorContains(t, err, "failed to parse")
 
@@ -388,11 +401,14 @@ func TestGenerateTypeKinds(t *testing.T) {
 				require.ErrorContains(t, err, tt.wantErr)
 				return
 			}
+
 			require.NoError(t, err)
+
 			if tt.want == "" {
 				assert.Empty(t, got)
 				return
 			}
+
 			assert.Contains(t, got, tt.want)
 		})
 	}
@@ -437,6 +453,7 @@ func TestResolveAllRefsRecursive(t *testing.T) {
 	}}})
 
 	const node = `{"type": "object", "properties": {"next": {"$ref": "#/$defs/Node"}}}`
+
 	tests := []struct {
 		name, schema, want string
 	}{
@@ -555,14 +572,17 @@ func TestUpdateResolverNeverLosesUserCode(t *testing.T) {
 	read := func() string {
 		content, err := os.ReadFile(path)
 		require.NoError(t, err)
+
 		return string(content)
 	}
 	generate := func(tools ...string) {
 		t.Helper()
+
 		spec := &config.MCPSpec{}
 		for _, name := range tools {
 			spec.Tools = append(spec.Tools, config.Tool{Name: name, InputSchema: &config.Schema{Type: "object"}})
 		}
+
 		require.NoError(t, New(newTestConfig(output), spec).Generate())
 	}
 
@@ -586,14 +606,17 @@ func (r *Resolver) ParseTool(name string) (string, error) { return name, nil }
 `), 0o644))
 
 	generate("a")
+
 	updated := read()
 	assert.NotContains(t, updated, "\nfunc (r *Resolver) BTool", "the handler refers to a type that is gone")
+
 	for _, want := range []string{
 		"// Orphaned: BTool\n", "// // BTool has a doc comment.\n", "// func (r *Resolver) BTool(",
 		"An important comment.", "// } // The end.\n", "\n// helper is documented.\nfunc (r *Resolver) helper(", "\nfunc (r *Resolver) ParseTool(",
 	} {
 		assert.Contains(t, updated, want)
 	}
+
 	assert.NotContains(t, updated, "Orphaned: helper")
 	assert.NotContains(t, updated, "Orphaned: ParseTool")
 
@@ -603,6 +626,7 @@ func (r *Resolver) ParseTool(name string) (string, error) { return name, nil }
 	// The user appends code after the orphaned section, then changes the spec.
 	require.NoError(t, os.WriteFile(path, []byte(updated+"\nfunc appended() string { return \"mine\" }\n"), 0o644))
 	generate("c")
+
 	updated = read()
 	for _, want := range []string{
 		"\nfunc appended() string { return \"mine\" }", "// Orphaned: ATool\n", "// Orphaned: BTool\n", "An important comment.",
@@ -610,11 +634,13 @@ func (r *Resolver) ParseTool(name string) (string, error) { return name, nil }
 	} {
 		assert.Contains(t, updated, want)
 	}
+
 	assert.Equal(t, 1, strings.Count(updated, "// Orphaned Handlers\n"))
 	assert.Less(t, strings.Index(updated, ") CTool("), strings.Index(updated, "// Orphaned Handlers\n"))
 
 	// A tool that comes back gets a stub; its old code stays in the comments.
 	generate("b", "c")
+
 	updated = read()
 	assert.Contains(t, updated, "\nfunc (r *Resolver) BTool(")
 	assert.Contains(t, updated, "An important comment.")

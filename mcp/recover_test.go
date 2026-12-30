@@ -33,20 +33,23 @@ func TestApplyOptions(t *testing.T) {
 
 	t.Run("recover func receives raw panic value", func(t *testing.T) {
 		var captured any
+
 		fn := func(_ context.Context, err any) error {
 			captured = err
 			return nil
 		}
 		opts := ApplyOptions([]Option{WithRecoverFunc(fn)})
 
-		opts.RecoverFunc(context.Background(), 42)
+		_ = opts.RecoverFunc(context.Background(), 42)
+
 		assert.Equal(t, 42, captured)
 
-		opts.RecoverFunc(context.Background(), "string panic")
+		_ = opts.RecoverFunc(context.Background(), "string panic")
+
 		assert.Equal(t, "string panic", captured)
 
 		original := errors.New("error panic")
-		opts.RecoverFunc(context.Background(), original)
+		_ = opts.RecoverFunc(context.Background(), original)
 		assert.Equal(t, original, captured)
 	})
 
@@ -68,6 +71,7 @@ func TestOptionsRecover(t *testing.T) {
 		if r == "nil" {
 			return nil
 		}
+
 		return custom
 	})})
 

@@ -137,6 +137,7 @@ func (p *ResolverParser) functionRange(funcDecl *ast.FuncDecl) (start, end int) 
 	if funcDecl.Doc != nil {
 		pos = funcDecl.Doc.Pos()
 	}
+
 	start = p.fset.Position(pos).Offset
 	end = p.fset.Position(funcDecl.End()).Offset
 
@@ -155,11 +156,13 @@ func (p *ResolverParser) removeHandlers(handlers map[string]*HandlerInfo) string
 	})
 
 	var buf strings.Builder
+
 	offset := 0
 	for _, handler := range sorted {
 		buf.Write(p.src[offset:handler.start])
 		offset = handler.end
 	}
+
 	buf.Write(p.src[offset:])
 
 	return buf.String()
@@ -199,6 +202,7 @@ func pointedTypeName(expr ast.Expr) string {
 			return selector.Sel.Name
 		}
 	}
+
 	return ""
 }
 
@@ -209,6 +213,7 @@ func TransformReceiverType(sourceCode, resolverType string) string {
 	sourceCode = strings.ReplaceAll(sourceCode, "*toolResolver)", "*"+resolverType+")")
 	sourceCode = strings.ReplaceAll(sourceCode, "*promptResolver)", "*"+resolverType+")")
 	sourceCode = strings.ReplaceAll(sourceCode, "*resourceResolver)", "*"+resolverType+")")
+
 	return sourceCode
 }
 
@@ -242,14 +247,15 @@ func formatOrphanedHandlerList(handlers map[string]*HandlerInfo) string {
 			continue
 		}
 
-		buf.WriteString(fmt.Sprintf("// Orphaned: %s\n", handler.Name))
+		fmt.Fprintf(&buf, "// Orphaned: %s\n", handler.Name)
 		buf.WriteString("// Uncomment and update signature if you want to restore this handler.\n")
 
-		lines := strings.Split(handler.SourceCode, "\n")
-		for _, line := range lines {
+		lines := strings.SplitSeq(handler.SourceCode, "\n")
+		for line := range lines {
 			// Blank lines are commented too, to keep the handler in one block.
 			buf.WriteString(strings.TrimRight("// "+line, " \t\r") + "\n")
 		}
+
 		buf.WriteString("\n")
 	}
 

@@ -139,10 +139,12 @@ func Load(path string) (*Config, *MCPSpec, error) {
 		if err := yaml.Unmarshal(data, config); err != nil {
 			return nil, nil, fmt.Errorf("failed to parse YAML config: %w", err)
 		}
+
 		var document any
 		if err := yaml.Unmarshal(data, &document); err != nil {
 			return nil, nil, fmt.Errorf("failed to parse YAML config: %w", err)
 		}
+
 		if err := checkUnknownKeys(document, config); err != nil {
 			return nil, nil, fmt.Errorf("invalid configuration: %w", err)
 		}
@@ -179,6 +181,7 @@ func Load(path string) (*Config, *MCPSpec, error) {
 			} else {
 				tryPath = basePath[:len(basePath)-len(filepath.Ext(basePath))] + ext
 			}
+
 			if _, err := os.Stat(tryPath); err == nil {
 				specPath = tryPath
 				break
@@ -195,6 +198,7 @@ func Load(path string) (*Config, *MCPSpec, error) {
 		if _, ok := spec.Components.Schemas[name]; !ok {
 			return nil, nil, fmt.Errorf("invalid configuration: models.%s does not match any schema in components.schemas", name)
 		}
+
 		if config.Models.Models[name].Model == "" {
 			return nil, nil, fmt.Errorf("invalid configuration: models.%s.model is required", name)
 		}
@@ -207,15 +211,19 @@ func (c *Config) Validate() error {
 	if c.Spec == "" {
 		return fmt.Errorf("spec path is required")
 	}
+
 	if c.Output == "" {
 		return fmt.Errorf("output is required")
 	}
+
 	if c.Exec.Package == "" {
 		return fmt.Errorf("exec.package is required")
 	}
+
 	if c.Resolver.Package == "" {
 		return fmt.Errorf("resolver.package is required")
 	}
+
 	if c.Model.Package == "" {
 		return fmt.Errorf("model.package is required")
 	}

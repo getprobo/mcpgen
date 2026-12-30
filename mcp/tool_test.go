@@ -13,14 +13,17 @@ import (
 
 func connectTool(t *testing.T, register func(*mcp.Server)) *mcp.ClientSession {
 	t.Helper()
+
 	server := mcp.NewServer(&mcp.Implementation{Name: "s", Version: "1"}, nil)
 	register(server)
+
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 	_, err := server.Connect(t.Context(), serverTransport, nil)
 	require.NoError(t, err)
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "c", Version: "1"}, nil).Connect(t.Context(), clientTransport, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = session.Close() })
+
 	return session
 }
 
@@ -83,8 +86,10 @@ func TestAddToolDecimalMultipleOf(t *testing.T) {
 				if valid {
 					require.NoError(t, err)
 					assert.False(t, res.IsError, "%v", res.Content)
+
 					return
 				}
+
 				assert.True(t, err != nil || res.IsError)
 			})
 		}
@@ -92,6 +97,7 @@ func TestAddToolDecimalMultipleOf(t *testing.T) {
 
 	list, err := session.ListTools(t.Context(), nil)
 	require.NoError(t, err)
+
 	for tool, published := range map[string]any{"input": list.Tools[0].InputSchema, "output": list.Tools[1].OutputSchema} {
 		data, err := json.Marshal(published)
 		require.NoError(t, err)
@@ -141,6 +147,7 @@ func TestAddToolRejectsUnsupportedMultipleOf(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := mcp.NewServer(&mcp.Implementation{Name: "s", Version: "1"}, nil)
+
 			assert.Panics(t, func() {
 				AddTool(server, &mcp.Tool{Name: "a", InputSchema: MustUnmarshalSchema(schemaJSON)}, echo)
 			})
