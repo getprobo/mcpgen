@@ -65,7 +65,7 @@ models:
 
 	for name, content := range configs {
 		t.Run(name, func(t *testing.T) {
-			dir := writeFiles(t, map[string]string{name: content, "api/spec.yaml": minimalSpecYAML})
+			dir := writeFiles(t, map[string]string{name: content, "api/spec.yaml": minimalSpecYAML + "\ncomponents: {schemas: {UUID: {type: string}}}\n"})
 
 			cfg, _, err := Load(filepath.Join(dir, name))
 			require.NoError(t, err)
@@ -163,7 +163,7 @@ func TestConfigValidate(t *testing.T) {
 			Spec:     "schema.yaml",
 			Output:   "generated",
 			Exec:     ExecConfig{Package: "server"},
-			Resolver: ResolverConfig{Package: "generated"},
+			Resolver: ResolverConfig{Package: "generated", Type: "Resolver"},
 			Model:    ModelConfig{Package: "generated"},
 		}
 	}
@@ -178,6 +178,8 @@ func TestConfigValidate(t *testing.T) {
 		{"exec.package is required", func(c *Config) { c.Exec.Package = "" }},
 		{"resolver.package is required", func(c *Config) { c.Resolver.Package = "" }},
 		{"model.package is required", func(c *Config) { c.Model.Package = "" }},
+		{"resolver.type is required", func(c *Config) { c.Resolver.Type = "" }},
+		{`model.package "my/types" is not a valid Go identifier`, func(c *Config) { c.Model.Package = "my/types" }},
 	}
 
 	for _, tt := range tests {

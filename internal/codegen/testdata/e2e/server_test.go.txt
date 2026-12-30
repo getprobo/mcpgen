@@ -56,6 +56,10 @@ func (resolver) PayTool(context.Context, *mcp.CallToolRequest, *types.PayInput) 
 	return nil, nil, nil
 }
 
+func (resolver) X2faEnableTool(_ context.Context, _ *mcp.CallToolRequest, in *types.X2faEnableInput) (*mcp.CallToolResult, map[string]any, error) {
+	return nil, map[string]any{"empty": *in.Kind == types.X2faEnableInputKindEmpty, "ab": *in.AB, "first": *in.X1st}, nil
+}
+
 func (resolver) CrashResource(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 	panic("secret")
 }
@@ -109,19 +113,32 @@ func resultJSON(t *testing.T, v any) string {
 	return string(b)
 }
 
+func TestNamesThatAreNotGoIdentifiers(t *testing.T) {
+	res, err := connect(t).CallTool(t.Context(), &mcp.CallToolParams{
+		Name:      "2fa.enable",
+		Arguments: map[string]any{"$kind": "", "a.b": "x", "1st": 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := resultJSON(t, res.StructuredContent), `{"ab":"x","empty":true,"first":1}`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
+
 func TestListTools(t *testing.T) {
 	res, err := connect(t).ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 3 {
-		t.Fatalf("got %d tools, want 3", len(res.Tools))
+	if len(res.Tools) != 4 {
+		t.Fatalf("got %d tools, want 4", len(res.Tools))
 	}
-	pay := res.Tools[1].Annotations
+	pay := res.Tools[2].Annotations
 	if pay.DestructiveHint == nil || *pay.DestructiveHint || pay.OpenWorldHint == nil || !*pay.OpenWorldHint {
 		t.Errorf("explicit hints are lost: %s", resultJSON(t, pay))
 	}
-	upload := res.Tools[2]
+	upload := res.Tools[3]
 	// Clients assume true when these are absent.
 	if upload.Annotations.DestructiveHint != nil || upload.Annotations.OpenWorldHint != nil {
 		t.Errorf("hints missing from the spec are set: %s", resultJSON(t, upload.Annotations))

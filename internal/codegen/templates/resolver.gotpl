@@ -24,11 +24,11 @@ import (
 
 {{- if .HasInputType}}
 func (r *{{$.ResolverType}}) {{.HandlerName}}Tool(ctx context.Context, req *mcp.CallToolRequest, input *{{.InputType}}) (*mcp.CallToolResult, {{if .HasOutputType}}{{.OutputType}}{{else}}map[string]any{{end}}, error) {
-	return nil, {{if .HasOutputType}}{{.OutputType}}{}{{else}}nil{{end}}, fmt.Errorf("{{.Name}} not implemented")
+	return nil, {{if .HasOutputType}}{{.OutputType}}{}{{else}}nil{{end}}, fmt.Errorf({{.NotImplemented}})
 }
 {{- else}}
 func (r *{{$.ResolverType}}) {{.HandlerName}}Tool(ctx context.Context, req *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, {{if .HasOutputType}}{{.OutputType}}{{else}}map[string]any{{end}}, error) {
-	return nil, {{if .HasOutputType}}{{.OutputType}}{}{{else}}nil{{end}}, fmt.Errorf("{{.Name}} not implemented")
+	return nil, {{if .HasOutputType}}{{.OutputType}}{}{{else}}nil{{end}}, fmt.Errorf({{.NotImplemented}})
 }
 {{- end}}
 {{- end}}
@@ -37,7 +37,7 @@ func (r *{{$.ResolverType}}) {{.HandlerName}}Tool(ctx context.Context, req *mcp.
 {{- range .Resources}}
 
 func (r *{{$.ResolverType}}) {{.HandlerName}}Resource(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-	return nil, fmt.Errorf("{{.Name}} not implemented")
+	return nil, fmt.Errorf({{.NotImplemented}})
 }
 {{- end}}
 {{- end}}
@@ -47,11 +47,11 @@ func (r *{{$.ResolverType}}) {{.HandlerName}}Resource(ctx context.Context, req *
 
 {{- if .HasArgsType}}
 func (r *{{$.ResolverType}}) {{.HandlerName}}Prompt(ctx context.Context, req *mcp.GetPromptRequest, args {{.ArgsType}}) (*mcp.GetPromptResult, error) {
-	return nil, fmt.Errorf("{{.Name}} not implemented")
+	return nil, fmt.Errorf({{.NotImplemented}})
 }
 {{- else}}
 func (r *{{$.ResolverType}}) {{.HandlerName}}Prompt(ctx context.Context, req *mcp.GetPromptRequest, args map[string]string) (*mcp.GetPromptResult, error) {
-	return nil, fmt.Errorf("{{.Name}} not implemented")
+	return nil, fmt.Errorf({{.NotImplemented}})
 }
 {{- end}}
 {{- end}}

@@ -1,8 +1,10 @@
 package codegen
 
 import (
+	"errors"
 	"fmt"
 	"go/format"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -16,23 +18,37 @@ type CustomTypeMapping struct {
 	IsPointer  bool
 }
 
+// schemaEntry is a schema to generate a type for, and what it is in the spec.
+type schemaEntry struct {
+	path   string
+	schema *schema.Schema
+	// isReferenced is set when the server refers to the type by its name.
+	isReferenced bool
+}
+
 type TypeGenerator struct {
-	schemas        map[string]*schema.Schema
+	schemas        map[string][]schemaEntry
 	types          map[string]string
 	enums          map[string]string
 	imports        map[string]bool
 	schemaVars     map[string]string
 	customMappings map[string]*CustomTypeMapping
+
+	declared map[string]declaration
+	// path is the location in the spec of the schema being generated.
+	path     string
+	problems []error
 }
 
 func NewTypeGenerator() *TypeGenerator {
 	return &TypeGenerator{
-		schemas:        make(map[string]*schema.Schema),
+		schemas:        make(map[string][]schemaEntry),
 		types:          make(map[string]string),
 		enums:          make(map[string]string),
 		imports:        make(map[string]bool),
 		schemaVars:     make(map[string]string),
 		customMappings: make(map[string]*CustomTypeMapping),
+		declared:       make(map[string]declaration),
 	}
 }
 
@@ -41,7 +57,12 @@ func (g *TypeGenerator) AddCustomMapping(schemaName string, mapping *CustomTypeM
 }
 
 func (g *TypeGenerator) AddSchema(name string, s *schema.Schema) {
-	g.schemas[name] = s
+	g.schemas[name] = append(g.schemas[name], schemaEntry{path: "schema " + name, schema: s})
+}
+
+// addSchema adds the schema of a tool, resource or prompt, described by path.
+func (g *TypeGenerator) addSchema(name, path string, s *schema.Schema, isReferenced bool) {
+	g.schemas[name] = append(g.schemas[name], schemaEntry{path: path, schema: s, isReferenced: isReferenced})
 }
 
 func (g *TypeGenerator) AddSchemaVar(name string, schemaJSON string) {
@@ -63,21 +84,42 @@ func (g *TypeGenerator) Generate(packageName string) ([]byte, error) {
 	sort.Strings(schemaNames)
 
 	for _, name := range schemaNames {
-		s := g.schemas[name]
 		typeName := toGoTypeName(name)
 
-		if _, hasCustomMapping := g.customMappings[name]; hasCustomMapping {
+		if mapping, hasCustomMapping := g.customMappings[name]; hasCustomMapping {
+			for _, entry := range g.schemas[name] {
+				if entry.isReferenced && mapping.ImportPath != "" {
+					g.addProblem("schema %s has a custom Go type, but %s needs a generated type with that name: rename the schema", name, entry.path)
+				}
+			}
 			continue
 		}
 
-		typeCode, err := g.generateType(typeName, s, 0)
-		if err != nil {
-			return nil, fmt.Errorf("failed to generate type for %s: %w", name, err)
+		if typeName == "" {
+			g.addProblem("schema %q: name must contain a letter or a digit", name)
+			continue
 		}
 
-		if typeCode != "" && g.types[typeName] == "" {
-			g.types[typeName] = typeCode
+		for _, entry := range g.schemas[name] {
+			g.path = entry.path
+			typeCode, err := g.generateType(typeName, entry.schema, 0)
+			if err != nil {
+				return nil, fmt.Errorf("failed to generate type for %s: %w", name, err)
+			}
+
+			if typeCode != "" && g.types[typeName] == "" {
+				g.types[typeName] = typeCode
+			}
 		}
+	}
+
+	g.path = "a tool schema"
+	for _, name := range slices.Sorted(maps.Keys(g.schemaVars)) {
+		g.declare(name, "var")
+	}
+
+	if len(g.problems) > 0 {
+		return nil, errors.Join(g.problems...)
 	}
 
 	if len(g.imports) > 0 {
@@ -118,6 +160,10 @@ func (g *TypeGenerator) Generate(packageName string) ([]byte, error) {
 	}
 	sort.Strings(enumNames)
 	for _, enumName := range enumNames {
+		if g.types[enumName] != "" {
+			// A component has the same definition.
+			continue
+		}
 		enumCode := g.enums[enumName]
 		buf.WriteString(enumCode)
 		buf.WriteString("\n\n")
@@ -229,9 +275,25 @@ func (g *TypeGenerator) generateStruct(name string, s *schema.Schema, depth int)
 	}
 	sort.Strings(propNames)
 
+	path := g.path
+	defer func() { g.path = path }()
+
+	fields := make(map[string]string)
 	for _, propName := range propNames {
 		propSchema := s.Properties[propName]
+		g.path = path + "." + propName
+
 		fieldName := toGoFieldName(propName)
+		if fieldName == "" || !isValidJSONName(propName) {
+			g.addProblem("%s: property %q cannot be a Go struct field", path, propName)
+			continue
+		}
+		if other, ok := fields[fieldName]; ok {
+			g.addProblem("%s: properties %q and %q have the same Go field name %s", path, other, propName, fieldName)
+			continue
+		}
+		fields[fieldName] = propName
+
 		hint := name + fieldName
 
 		isRequired := schema.IsRequired(s, propName)
@@ -273,6 +335,9 @@ func (g *TypeGenerator) generateStruct(name string, s *schema.Schema, depth int)
 	}
 
 	buf.WriteString("}")
+
+	g.path = path
+	g.declare(name, buf.String())
 
 	return buf.String(), nil
 }
@@ -400,11 +465,11 @@ func (g *TypeGenerator) goType(s *schema.Schema, hint string) (string, error) {
 	case "string":
 		if len(s.Enum) > 0 {
 			enumTypeName := toGoTypeName(hint)
+			enumCode, err := g.generateEnum(enumTypeName, s)
+			if err != nil {
+				return "", err
+			}
 			if g.enums[enumTypeName] == "" {
-				enumCode, err := g.generateEnum(enumTypeName, s)
-				if err != nil {
-					return "", err
-				}
 				g.enums[enumTypeName] = enumCode
 			}
 			return enumTypeName, nil
@@ -426,25 +491,16 @@ func (g *TypeGenerator) goType(s *schema.Schema, hint string) (string, error) {
 		}
 		return fmt.Sprintf("[]%s", itemType), nil
 	case "object":
-		if s.Title != "" {
-			typeName := toGoTypeName(s.Title)
-			if g.types[typeName] == "" {
-				typeCode, err := g.generateStruct(typeName, s, 0)
-				if err != nil {
-					return "", err
-				}
-				g.types[typeName] = typeCode
+		if typeName := toGoTypeName(s.Title); typeName != "" {
+			if err := g.addStruct(typeName, s); err != nil {
+				return "", err
 			}
 			return typeName, nil
 		}
 		if len(s.Properties) > 0 {
 			typeName := hint
-			if g.types[typeName] == "" {
-				typeCode, err := g.generateStruct(typeName, s, 0)
-				if err != nil {
-					return "", err
-				}
-				g.types[typeName] = typeCode
+			if err := g.addStruct(typeName, s); err != nil {
+				return "", err
 			}
 			return typeName, nil
 		}
@@ -454,17 +510,26 @@ func (g *TypeGenerator) goType(s *schema.Schema, hint string) (string, error) {
 	default:
 		if len(s.Properties) > 0 {
 			typeName := toGoTypeName(hint)
-			if g.types[typeName] == "" {
-				typeCode, err := g.generateStruct(typeName, s, 0)
-				if err != nil {
-					return "", err
-				}
-				g.types[typeName] = typeCode
+			if err := g.addStruct(typeName, s); err != nil {
+				return "", err
 			}
 			return typeName, nil
 		}
 		return "any", nil
 	}
+}
+
+// addStruct generates the struct of an inline object. It does so even when the
+// type exists already, to check that both have the same definition.
+func (g *TypeGenerator) addStruct(typeName string, s *schema.Schema) error {
+	typeCode, err := g.generateStruct(typeName, s, 0)
+	if err != nil {
+		return err
+	}
+	if g.types[typeName] == "" {
+		g.types[typeName] = typeCode
+	}
+	return nil
 }
 
 func (g *TypeGenerator) generatePrimitiveTypeAlias(name string, s *schema.Schema, goType string) (string, error) {
@@ -477,6 +542,7 @@ func (g *TypeGenerator) generatePrimitiveTypeAlias(name string, s *schema.Schema
 	}
 
 	buf.WriteString(fmt.Sprintf("type %s %s", name, goType))
+	g.declare(name, buf.String())
 	return buf.String(), nil
 }
 
@@ -498,7 +564,12 @@ func (g *TypeGenerator) generateEnum(enumTypeName string, s *schema.Schema) (str
 	buf.WriteString("const (\n")
 	var constNames []string
 	seenValues := make(map[string]bool)
+	var values []string
 	for _, enumValue := range s.Enum {
+		if enumValue == nil {
+			// Null is not a string: nullable types use a pointer.
+			continue
+		}
 		strValue := fmt.Sprintf("%v", enumValue)
 		if seenValues[strValue] {
 			continue
@@ -513,6 +584,7 @@ func (g *TypeGenerator) generateEnum(enumTypeName string, s *schema.Schema) (str
 			constName = fmt.Sprintf("%s_%d", baseName, i)
 		}
 		constNames = append(constNames, constName)
+		values = append(values, strValue)
 
 		buf.WriteString(fmt.Sprintf("\t%s %s = %q\n", constName, enumTypeName, strValue))
 	}
@@ -555,6 +627,12 @@ func (g *TypeGenerator) generateEnum(enumTypeName string, s *schema.Schema) (str
 	g.imports["encoding/json"] = true
 	g.imports["fmt"] = true
 
+	if g.declare(enumTypeName, buf.String()) {
+		for i, constName := range constNames {
+			g.declare(constName, fmt.Sprintf("const %s = %q", enumTypeName, values[i]))
+		}
+	}
+
 	return buf.String(), nil
 }
 
@@ -576,17 +654,7 @@ func toGoTypeName(name string) string {
 	name = strings.TrimSuffix(name, "_output")
 	name = strings.TrimSuffix(name, "_schema")
 
-	parts := strings.FieldsFunc(name, func(r rune) bool {
-		return r == '_' || r == '-' || r == ' ' || r == '.'
-	})
-
-	for i, part := range parts {
-		if len(part) > 0 {
-			parts[i] = strings.ToUpper(part[:1]) + part[1:]
-		}
-	}
-
-	return strings.Join(parts, "")
+	return toPascalCase(name)
 }
 
 var goAcronyms = map[string]bool{
@@ -633,9 +701,7 @@ var goSpecialCase = map[string]string{
 }
 
 func toGoFieldName(name string) string {
-	parts := strings.FieldsFunc(name, func(r rune) bool {
-		return r == '_' || r == '-' || r == ' '
-	})
+	parts := nameParts(name)
 
 	for i, part := range parts {
 		if len(part) > 0 {
@@ -645,12 +711,12 @@ func toGoFieldName(name string) string {
 			} else if goAcronyms[lowerPart] {
 				parts[i] = strings.ToUpper(part)
 			} else {
-				parts[i] = strings.ToUpper(part[:1]) + part[1:]
+				parts[i] = upperFirst(part)
 			}
 		}
 	}
 
-	return strings.Join(parts, "")
+	return exportedName(parts)
 }
 
 func formatComment(text, prefix string) string {
@@ -665,18 +731,19 @@ func formatComment(text, prefix string) string {
 }
 
 func toEnumConstName(enumTypeName, value string) string {
-	parts := strings.FieldsFunc(value, func(r rune) bool {
-		return r == '_' || r == '-' || r == ' ' || r == '.'
-	})
-
+	parts := nameParts(value)
 	for i, part := range parts {
-		if len(part) > 0 {
-			parts[i] = strings.ToUpper(part[:1]) + part[1:]
-		}
+		parts[i] = upperFirst(part)
 	}
 
 	constName := strings.Join(parts, "")
-	baseName := strings.TrimSuffix(enumTypeName, "Type")
+	if constName == "" {
+		// Without a suffix the constant could have the name of its type.
+		constName = "Value"
+		if value == "" {
+			constName = "Empty"
+		}
+	}
 
-	return baseName + constName
+	return strings.TrimSuffix(enumTypeName, "Type") + constName
 }

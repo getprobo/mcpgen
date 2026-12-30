@@ -99,6 +99,15 @@ tools:
       then: { required: [iban] }
       dependentRequired: { iban: [kind] }
 
+  - name: 2fa.enable
+    description: Names that are not Go identifiers
+    inputSchema:
+      type: object
+      properties:
+        $kind: { type: string, enum: ["", empty, text/plain, ">=", "<=", null] }
+        a.b: { type: string }
+        1st: { type: integer }
+
   - name: crash
     description: Always panics
     inputSchema:
@@ -115,6 +124,8 @@ resources:
     mimeType: application/json
   - name: crash
     uri: file:///crash
+  - name: 100% "quoted"
+    uri: file:///quoted
   - name: crash_template
     uriTemplate: crash://{id}
 

@@ -36,11 +36,11 @@ func LoadMCPSpec(path string) (*MCPSpec, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to convert YAML to JSON: %w", err)
 		}
-		if err := json.Unmarshal(jsonData, spec); err != nil {
+		if err := decodeJSON(jsonData, spec); err != nil {
 			return nil, fmt.Errorf("failed to unmarshal spec: %w", err)
 		}
 	case ".json":
-		if err := json.Unmarshal(data, spec); err != nil {
+		if err := decodeJSON(data, spec); err != nil {
 			return nil, fmt.Errorf("failed to parse JSON spec: %w", err)
 		}
 	default:
@@ -89,7 +89,7 @@ func (s *MCPSpec) Validate() error {
 		}
 	}
 
-	return nil
+	return s.checkConsistency()
 }
 
 func (s *MCPSpec) ResolveSchemaRef(ref string) (*Schema, error) {

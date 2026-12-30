@@ -46,32 +46,46 @@ cd my-mcp-server
 This creates:
 ```
 my-mcp-server/
-├── mcpgen.yaml           # Configuration file
-├── schemas/              # JSON Schema definitions
-│   └── example_input.json
-├── main.go               # Entry point
-└── README.md
+├── mcpgen.yaml           # Code generation configuration
+└── schema.yaml           # MCP API specification
 ```
 
 ### 2. Define your MCP primitives
 
-Edit `mcpgen.yaml`:
+Edit `schema.yaml`:
 
 ```yaml
-server:
-  name: my-mcp-server
+info:
+  title: my-mcp-server
   version: 1.0.0
+
+components:
+  schemas:
+    CalculateInput:
+      type: object
+      properties:
+        operation:
+          type: string
+          enum: [add, subtract, multiply, divide]
+        a:
+          type: number
+          description: First operand
+        b:
+          type: number
+          description: Second operand
+      required: [operation, a, b]
 
 tools:
   - name: calculate
     description: Perform arithmetic operations
-    input_schema: schemas/calculate_input.json
+    inputSchema:
+      $ref: "#/components/schemas/CalculateInput"
 
 resources:
   - uri: docs://readme
-    name: Project README
+    name: readme
     description: The project README file
-    mime_type: text/markdown
+    mimeType: text/markdown
 
 prompts:
   - name: greeting
@@ -79,152 +93,141 @@ prompts:
     arguments:
       - name: name
         description: Name of person to greet
-        required: false
 ```
 
-### 3. Create JSON Schemas
-
-Define schemas in the `schemas/` directory:
-
-```json
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "type": "object",
-  "properties": {
-    "operation": {
-      "type": "string",
-      "enum": ["add", "subtract", "multiply", "divide"]
-    },
-    "a": {
-      "type": "number",
-      "description": "First operand"
-    },
-    "b": {
-      "type": "number",
-      "description": "Second operand"
-    }
-  },
-  "required": ["operation", "a", "b"]
-}
-```
-
-### 4. Generate code
+### 3. Generate code
 
 ```bash
+go mod init my-mcp-server
 mcpgen generate
+go mod tidy
 ```
 
 This generates:
 - `generated/models.go` - Type-safe Go structs
-- `generated/server.go` - MCP server setup
-- `generated/resolver.go` - Handler stubs (first time only)
+- `generated/server/server.go` - MCP server setup
+- `generated/resolver.go` - Resolver struct, for your dependencies (first time only)
+- `generated/schema.resolvers.go` - Handler stubs
 
-### 5. Implement handlers
+### 4. Implement handlers
 
-Edit `generated/resolver.go`:
+Edit `generated/schema.resolvers.go`:
 
 ```go
-func (r *Resolver) Calculate(ctx context.Context, req *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, map[string]any, error) {
-    operation := args["operation"].(string)
-    a := args["a"].(float64)
-    b := args["b"].(float64)
+func (r *Resolver) CalculateTool(ctx context.Context, req *mcp.CallToolRequest, input *CalculateInput) (*mcp.CallToolResult, map[string]any, error) {
+	var result float64
+	switch input.Operation {
+	case CalculateInputOperationAdd:
+		result = input.A + input.B
+	case CalculateInputOperationSubtract:
+		result = input.A - input.B
+	case CalculateInputOperationMultiply:
+		result = input.A * input.B
+	case CalculateInputOperationDivide:
+		if input.B == 0 {
+			return nil, nil, fmt.Errorf("division by zero")
+		}
+		result = input.A / input.B
+	}
 
-    var result float64
-    switch operation {
-    case "add":
-        result = a + b
-    case "subtract":
-        result = a - b
-    case "multiply":
-        result = a * b
-    case "divide":
-        if b == 0 {
-            return nil, nil, fmt.Errorf("division by zero")
-        }
-        result = a / b
-    }
-
-    return &mcp.CallToolResult{
-        Content: []mcp.Content{
-            &mcp.TextContent{
-                Text: fmt.Sprintf("Result: %f", result),
-            },
-        },
-    }, map[string]any{"result": result}, nil
+	return nil, map[string]any{"result": result}, nil
 }
 ```
 
-### 6. Build and run
+### 5. Build and run
+
+Create `main.go`:
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"my-mcp-server/generated"
+	"my-mcp-server/generated/server"
+)
+
+func main() {
+	srv := server.New(generated.NewResolver())
+	if err := srv.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
+		log.Fatal(err)
+	}
+}
+```
 
 ```bash
-go mod init my-mcp-server
-go mod tidy
 go build -o server
 ./server
 ```
 
 ## Configuration Reference
 
-### Server Configuration
+`mcpgen generate` rejects unknown keys, duplicate names, and names that would
+generate conflicting Go code. It reports them before writing any file.
+
+### `mcpgen.yaml`
+
+The values below are the defaults.
 
 ```yaml
-server:
-  name: my-server       # Required: Server name
-  version: 1.0.0        # Required: Server version
-```
+spec: schema.yaml             # MCP API specification, YAML or JSON
+output: generated             # Output directory
 
-### Code Generation Options
-
-```yaml
 exec:
-  filename: generated/server.go  # Server code output
-  package: generated             # Package name
+  package: server
+  filename: server/server.go  # Relative to output
 
 model:
-  filename: generated/models.go  # Models output
-  package: generated             # Package name
+  package: generated
+  filename: models.go         # Relative to output
 
 resolver:
-  filename: generated/resolver.go  # Resolver stubs output
-  type: Resolver                   # Resolver type name
-  package: generated               # Package name
-  preserve_resolver: true          # Don't overwrite on regeneration
+  package: generated
+  type: Resolver              # Resolver type name
+  preserve: true              # Keep handler implementations on regeneration
 ```
+
+The `models` section is described in [Custom Type Mapping](#custom-type-mapping).
 
 ### Tools
 
+The sections below belong to the specification, along with `info` and `components`.
+
 ```yaml
 tools:
-  - name: tool_name                      # Required: Tool identifier
-    description: Tool description        # Optional: Human-readable description
-    input_schema: schemas/input.json     # Required: JSON Schema for input
-    output_schema: schemas/output.json   # Optional: JSON Schema for output
+  - name: tool_name                  # Required: Tool identifier
+    title: Tool name                 # Optional: Display name
+    description: Tool description    # Optional
+    inputSchema:                     # Required: JSON Schema, inline or $ref
+      type: object
+    outputSchema:                    # Optional: JSON Schema, inline or $ref
+      type: object
+    hints:                           # Optional: Behavior of the tool
+      readonly: false
+      destructive: false             # Clients assume true when not set
+      idempotent: true
+      openWorld: false               # Clients assume true when not set
 ```
 
 ### Resources
 
-Static resources:
+A resource has either a `uri` or a `uriTemplate`:
 
 ```yaml
 resources:
-  - uri: docs://readme               # Required: Resource URI
-    name: README                     # Required: Display name
-    description: Project README      # Optional
-    mime_type: text/markdown        # Optional
-```
+  - name: readme                       # Required
+    uri: docs://readme
+    description: Project README        # Optional
+    mimeType: text/markdown            # Optional
 
-Resource templates (dynamic URIs):
-
-```yaml
-resources:
-  - uri_template: users://{id}/profile  # Required: URI template
-    name: User Profile                  # Required
-    description: User profile data      # Optional
-    mime_type: application/json        # Optional
-    uri_params:                        # Parameters from template
-      - name: id
-        type: string
-        description: User ID
+  - name: user_profile
+    uriTemplate: users://{id}/profile
+    description: User profile data
+    mimeType: application/json
 ```
 
 ### Prompts
@@ -270,7 +273,7 @@ mcpgen version
 
 ## How It Works
 
-1. **Configuration Loading**: mcpgen reads your `mcpgen.yaml` file
+1. **Configuration Loading**: mcpgen reads and checks your `mcpgen.yaml` file and specification
 2. **Schema Loading**: JSON Schemas are loaded and `$ref` references resolved
 3. **Type Generation**: Go structs are generated from JSON Schemas
 4. **Server Generation**: MCP server boilerplate is generated with tool/resource/prompt registration

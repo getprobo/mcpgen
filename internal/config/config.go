@@ -1,10 +1,12 @@
 package config
 
 import (
-	"encoding/json"
 	"fmt"
+	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"gopkg.in/yaml.v3"
@@ -137,8 +139,15 @@ func Load(path string) (*Config, *MCPSpec, error) {
 		if err := yaml.Unmarshal(data, config); err != nil {
 			return nil, nil, fmt.Errorf("failed to parse YAML config: %w", err)
 		}
+		var document any
+		if err := yaml.Unmarshal(data, &document); err != nil {
+			return nil, nil, fmt.Errorf("failed to parse YAML config: %w", err)
+		}
+		if err := checkUnknownKeys(document, config); err != nil {
+			return nil, nil, fmt.Errorf("invalid configuration: %w", err)
+		}
 	case ".json":
-		if err := json.Unmarshal(data, config); err != nil {
+		if err := decodeJSON(data, config); err != nil {
 			return nil, nil, fmt.Errorf("failed to parse JSON config: %w", err)
 		}
 	default:
@@ -182,6 +191,15 @@ func Load(path string) (*Config, *MCPSpec, error) {
 		return nil, nil, fmt.Errorf("failed to load MCP spec from %s: %w", specPath, err)
 	}
 
+	for _, name := range slices.Sorted(maps.Keys(config.Models.Models)) {
+		if _, ok := spec.Components.Schemas[name]; !ok {
+			return nil, nil, fmt.Errorf("invalid configuration: models.%s does not match any schema in components.schemas", name)
+		}
+		if config.Models.Models[name].Model == "" {
+			return nil, nil, fmt.Errorf("invalid configuration: models.%s.model is required", name)
+		}
+	}
+
 	return config, spec, nil
 }
 
@@ -200,6 +218,21 @@ func (c *Config) Validate() error {
 	}
 	if c.Model.Package == "" {
 		return fmt.Errorf("model.package is required")
+	}
+
+	if c.Resolver.Type == "" {
+		return fmt.Errorf("resolver.type is required")
+	}
+
+	for _, field := range []struct{ key, name string }{
+		{"exec.package", c.Exec.Package},
+		{"resolver.package", c.Resolver.Package},
+		{"resolver.type", c.Resolver.Type},
+		{"model.package", c.Model.Package},
+	} {
+		if !token.IsIdentifier(field.name) {
+			return fmt.Errorf("%s %q is not a valid Go identifier", field.key, field.name)
+		}
 	}
 
 	return nil

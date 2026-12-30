@@ -45,6 +45,15 @@ func New(cfg *config.Config, spec *config.MCPSpec) *Generator {
 		typeGen.AddCustomMapping(schemaName, customMapping)
 	}
 
+	if cfg.Model.Package == cfg.Resolver.Package {
+		typeGen.Reserve(cfg.Resolver.Type, "the resolver")
+		typeGen.Reserve("New"+cfg.Resolver.Type, "the resolver")
+	}
+	if cfg.Model.Package == cfg.Exec.Package {
+		typeGen.Reserve("New", "the server")
+		typeGen.Reserve("ResolverInterface", "the server")
+	}
+
 	return &Generator{
 		config:       cfg,
 		spec:         spec,
@@ -54,6 +63,11 @@ func New(cfg *config.Config, spec *config.MCPSpec) *Generator {
 }
 
 func (g *Generator) Generate() error {
+	// Nothing is written until the whole spec is known to be usable.
+	if err := g.checkNames(); err != nil {
+		return fmt.Errorf("invalid MCP specification: %w", err)
+	}
+
 	if err := g.loadSchemas(); err != nil {
 		return fmt.Errorf("failed to load schemas: %w", err)
 	}
@@ -121,18 +135,18 @@ func (g *Generator) loadSchemas() error {
 					}
 					// Keywords set next to the reference are kept.
 					resolvedSchema = tool.InputSchema
-					g.typeGen.AddSchema(typeName, resolved)
+					g.typeGen.addSchema(typeName, "input schema of tool "+tool.Name, resolved, true)
 				} else {
 					s, err := g.schemaLoader.Load(tool.InputSchema.Ref)
 					if err != nil {
 						return fmt.Errorf("failed to load input schema for tool %s: %w", tool.Name, err)
 					}
 					resolvedSchema = s
-					g.typeGen.AddSchema(typeName, s)
+					g.typeGen.addSchema(typeName, "input schema of tool "+tool.Name, s, true)
 				}
 			} else {
 				resolvedSchema = tool.InputSchema
-				g.typeGen.AddSchema(typeName, tool.InputSchema)
+				g.typeGen.addSchema(typeName, "input schema of tool "+tool.Name, tool.InputSchema, true)
 			}
 
 			if resolvedSchema != nil {
@@ -162,18 +176,18 @@ func (g *Generator) loadSchemas() error {
 					}
 					// Keywords set next to the reference are kept.
 					resolvedSchema = tool.OutputSchema
-					g.typeGen.AddSchema(typeName, resolved)
+					g.typeGen.addSchema(typeName, "output schema of tool "+tool.Name, resolved, true)
 				} else {
 					s, err := g.schemaLoader.Load(tool.OutputSchema.Ref)
 					if err != nil {
 						return fmt.Errorf("failed to load output schema for tool %s: %w", tool.Name, err)
 					}
 					resolvedSchema = s
-					g.typeGen.AddSchema(typeName, s)
+					g.typeGen.addSchema(typeName, "output schema of tool "+tool.Name, s, true)
 				}
 			} else {
 				resolvedSchema = tool.OutputSchema
-				g.typeGen.AddSchema(typeName, tool.OutputSchema)
+				g.typeGen.addSchema(typeName, "output schema of tool "+tool.Name, tool.OutputSchema, true)
 			}
 
 			if resolvedSchema != nil {
@@ -201,16 +215,16 @@ func (g *Generator) loadSchemas() error {
 					if err != nil {
 						return fmt.Errorf("failed to resolve schema ref for resource %s: %w", resource.Name, err)
 					}
-					g.typeGen.AddSchema(typeName, resolvedSchema)
+					g.typeGen.addSchema(typeName, "schema of resource "+resource.Name, resolvedSchema, false)
 					continue
 				}
 				s, err := g.schemaLoader.Load(resource.Schema.Ref)
 				if err != nil {
 					return fmt.Errorf("failed to load schema for resource %s: %w", resource.Name, err)
 				}
-				g.typeGen.AddSchema(typeName, s)
+				g.typeGen.addSchema(typeName, "schema of resource "+resource.Name, s, false)
 			} else {
-				g.typeGen.AddSchema(typeName, resource.Schema)
+				g.typeGen.addSchema(typeName, "schema of resource "+resource.Name, resource.Schema, false)
 			}
 		}
 	}
@@ -237,7 +251,7 @@ func (g *Generator) loadSchemas() error {
 				}
 			}
 
-			g.typeGen.AddSchema(typeName, argSchema)
+			g.typeGen.addSchema(typeName, "arguments of prompt "+prompt.Name, argSchema, true)
 		}
 	}
 
@@ -424,18 +438,6 @@ func mergeRefSiblings(target, siblings *config.Schema) *config.Schema {
 	merged.ReadOnly = merged.ReadOnly || siblings.ReadOnly
 	merged.WriteOnly = merged.WriteOnly || siblings.WriteOnly
 	return &merged
-}
-
-func toPascalCase(s string) string {
-	parts := strings.FieldsFunc(s, func(r rune) bool {
-		return r == '_' || r == '-' || r == ' '
-	})
-	for i, part := range parts {
-		if len(part) > 0 {
-			parts[i] = strings.ToUpper(part[:1]) + part[1:]
-		}
-	}
-	return strings.Join(parts, "")
 }
 
 func (g *Generator) generateModels() error {
@@ -793,11 +795,11 @@ func (g *Generator) generateNewHandlersCode(handlerNames []string) (string, erro
 
 {{- if .HasInputType }}
 func (r *{{ $.ResolverType }}) {{ .HandlerName }}Tool(ctx context.Context, req *mcp.CallToolRequest, input *{{ .InputType }}) (*mcp.CallToolResult, {{ if .HasOutputType }}{{ .OutputType }}{{ else }}map[string]any{{ end }}, error) {
-	return nil, {{ if .HasOutputType }}{{ .OutputType }}{}{{ else }}nil{{ end }}, fmt.Errorf("{{ .Name }} not implemented")
+	return nil, {{ if .HasOutputType }}{{ .OutputType }}{}{{ else }}nil{{ end }}, fmt.Errorf({{ .NotImplemented }})
 }
 {{- else }}
 func (r *{{ $.ResolverType }}) {{ .HandlerName }}Tool(ctx context.Context, req *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, {{ if .HasOutputType }}{{ .OutputType }}{{ else }}map[string]any{{ end }}, error) {
-	return nil, {{ if .HasOutputType }}{{ .OutputType }}{}{{ else }}nil{{ end }}, fmt.Errorf("{{ .Name }} not implemented")
+	return nil, {{ if .HasOutputType }}{{ .OutputType }}{}{{ else }}nil{{ end }}, fmt.Errorf({{ .NotImplemented }})
 }
 {{- end }}
 {{- end }}
@@ -805,7 +807,7 @@ func (r *{{ $.ResolverType }}) {{ .HandlerName }}Tool(ctx context.Context, req *
 {{- range .Resources }}
 
 func (r *{{ $.ResolverType }}) {{ .HandlerName }}Resource(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-	return nil, fmt.Errorf("{{ .Name }} not implemented")
+	return nil, fmt.Errorf({{ .NotImplemented }})
 }
 {{- end }}
 
@@ -813,11 +815,11 @@ func (r *{{ $.ResolverType }}) {{ .HandlerName }}Resource(ctx context.Context, r
 
 {{- if .HasArgsType }}
 func (r *{{ $.ResolverType }}) {{ .HandlerName }}Prompt(ctx context.Context, req *mcp.GetPromptRequest, args {{ .ArgsType }}) (*mcp.GetPromptResult, error) {
-	return nil, fmt.Errorf("{{ .Name }} not implemented")
+	return nil, fmt.Errorf({{ .NotImplemented }})
 }
 {{- else }}
 func (r *{{ $.ResolverType }}) {{ .HandlerName }}Prompt(ctx context.Context, req *mcp.GetPromptRequest, args map[string]string) (*mcp.GetPromptResult, error) {
-	return nil, fmt.Errorf("{{ .Name }} not implemented")
+	return nil, fmt.Errorf({{ .NotImplemented }})
 }
 {{- end }}
 {{- end }}
@@ -873,10 +875,11 @@ func (g *Generator) buildServerTemplateData() map[string]interface{} {
 	hasTypedTools := false
 	for _, tool := range g.spec.Tools {
 		toolData := map[string]interface{}{
-			"Name":        tool.Name,
-			"Title":       tool.Title,
-			"Description": tool.Description,
-			"HandlerName": toHandlerName(tool.Name),
+			"Name":           tool.Name,
+			"Title":          tool.Title,
+			"Description":    tool.Description,
+			"HandlerName":    toHandlerName(tool.Name),
+			"NotImplemented": notImplemented(tool.Name),
 		}
 
 		// Add hints if present
@@ -940,11 +943,12 @@ func (g *Generator) buildServerTemplateData() map[string]interface{} {
 	resources := make([]map[string]interface{}, 0, len(g.spec.Resources))
 	for _, resource := range g.spec.Resources {
 		resData := map[string]interface{}{
-			"Name":        resource.Name,
-			"Description": resource.Description,
-			"HandlerName": toHandlerName(resource.Name),
-			"MimeType":    resource.MimeType,
-			"Readonly":    resource.Readonly,
+			"Name":           resource.Name,
+			"Description":    resource.Description,
+			"HandlerName":    toHandlerName(resource.Name),
+			"NotImplemented": notImplemented(resource.Name),
+			"MimeType":       resource.MimeType,
+			"Readonly":       resource.Readonly,
 		}
 
 		if resource.URI != "" {
@@ -970,10 +974,11 @@ func (g *Generator) buildServerTemplateData() map[string]interface{} {
 		}
 
 		promptData := map[string]interface{}{
-			"Name":        prompt.Name,
-			"Description": prompt.Description,
-			"HandlerName": toHandlerName(prompt.Name),
-			"Arguments":   args,
+			"Name":           prompt.Name,
+			"Description":    prompt.Description,
+			"HandlerName":    toHandlerName(prompt.Name),
+			"NotImplemented": notImplemented(prompt.Name),
+			"Arguments":      args,
 		}
 
 		// Add args type if there are arguments
@@ -1035,10 +1040,11 @@ func (g *Generator) buildResolverTemplateData() map[string]interface{} {
 	hasTypedTools := false
 	for _, tool := range g.spec.Tools {
 		toolData := map[string]interface{}{
-			"Name":        tool.Name,
-			"Title":       tool.Title,
-			"Description": tool.Description,
-			"HandlerName": toHandlerName(tool.Name),
+			"Name":           tool.Name,
+			"Title":          tool.Title,
+			"Description":    tool.Description,
+			"HandlerName":    toHandlerName(tool.Name),
+			"NotImplemented": notImplemented(tool.Name),
 		}
 
 		// Add hints if present
@@ -1071,11 +1077,12 @@ func (g *Generator) buildResolverTemplateData() map[string]interface{} {
 	resources := make([]map[string]interface{}, 0, len(g.spec.Resources))
 	for _, resource := range g.spec.Resources {
 		resData := map[string]interface{}{
-			"Name":        resource.Name,
-			"Description": resource.Description,
-			"HandlerName": toHandlerName(resource.Name),
-			"MimeType":    resource.MimeType,
-			"Readonly":    resource.Readonly,
+			"Name":           resource.Name,
+			"Description":    resource.Description,
+			"HandlerName":    toHandlerName(resource.Name),
+			"NotImplemented": notImplemented(resource.Name),
+			"MimeType":       resource.MimeType,
+			"Readonly":       resource.Readonly,
 		}
 
 		if resource.URI != "" {
@@ -1101,10 +1108,11 @@ func (g *Generator) buildResolverTemplateData() map[string]interface{} {
 		}
 
 		promptData := map[string]interface{}{
-			"Name":        prompt.Name,
-			"Description": prompt.Description,
-			"HandlerName": toHandlerName(prompt.Name),
-			"Arguments":   args,
+			"Name":           prompt.Name,
+			"Description":    prompt.Description,
+			"HandlerName":    toHandlerName(prompt.Name),
+			"NotImplemented": notImplemented(prompt.Name),
+			"Arguments":      args,
 		}
 
 		// Add args type if there are arguments
@@ -1233,20 +1241,6 @@ func findClosestGoMod(startDir string) (modulePath string, moduleRoot string, er
 		}
 		currentDir = parent
 	}
-}
-
-func toHandlerName(name string) string {
-	parts := strings.FieldsFunc(name, func(r rune) bool {
-		return r == '_' || r == '-' || r == ' '
-	})
-
-	for i, part := range parts {
-		if len(part) > 0 {
-			parts[i] = strings.ToUpper(part[:1]) + part[1:]
-		}
-	}
-
-	return strings.Join(parts, "")
 }
 
 func (g *Generator) generateSchemaCode(s *config.Schema) string {
