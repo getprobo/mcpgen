@@ -35,10 +35,12 @@ components:
           type: string
 ```
 
+The annotation only works on schemas in `components.schemas`. It is ignored on
+inline schemas, such as a property, so use a `$ref` to the annotated schema.
+
 ### Benefits
 - Type mapping lives with the schema definition
 - More explicit and self-documenting
-- Works with both inline and referenced schemas
 - No separate configuration needed
 
 ## Configuration File
@@ -61,7 +63,8 @@ model:
 
 # Custom type mappings
 models:
-  # Map schema names to custom Go types
+  # Map the names of schemas in components.schemas to custom Go types.
+  # A name that does not match any schema is an error.
   User:
     model: github.com/myorg/models.User
   UUID:
@@ -136,6 +139,9 @@ components:
     UUID:
       type: string
       format: uuid
+
+    User:
+      type: object
 
     Task:
       type: object
@@ -279,6 +285,7 @@ components:
 
 tools:
   - name: create_task
+    description: Create a task
     inputSchema:
       $ref: "#/components/schemas/Task"
 ```
@@ -296,19 +303,19 @@ import (
 
 // Task represents the schema
 type Task struct {
-    ID        uuid.UUID     `json:"id,omitempty"`
-    Title     string        `json:"title,omitempty"`
-    Assignee  models.User   `json:"assignee,omitempty"`
-    CreatedAt time.Time     `json:"createdAt,omitempty"`
-    UpdatedAt *time.Time    `json:"updatedAt,omitempty"`
+    Assignee  *models.User `json:"assignee,omitempty"`
+    CreatedAt *time.Time   `json:"createdAt,omitempty"`
+    ID        *uuid.UUID   `json:"id,omitempty"`
+    Title     *string      `json:"title,omitempty"`
+    UpdatedAt *time.Time   `json:"updatedAt,omitempty"`
 }
 ```
 
 Notice:
 - `UUID`, `DateTime`, and `User` schemas are **not generated**
 - Custom types are used in `Task`
-- Nullable fields use pointer types (`*time.Time`)
-- Required fields use value types
+- Optional and nullable fields use pointer types (`*time.Time`)
+- Required fields that are not nullable use value types (`time.Time`)
 - Imports are automatically added
 
 ### Example 2: Using Configuration File
@@ -377,6 +384,7 @@ components:
 
 tools:
   - name: create_task
+    description: Create a task
     inputSchema:
       $ref: "#/components/schemas/Task"
 ```
@@ -396,10 +404,10 @@ import (
 
 // Task represents the schema
 type Task struct {
-    ID        uuid.UUID    `json:"id,omitempty"`
-    Title     string       `json:"title"`
-    Assignee  models.User  `json:"assignee,omitempty"`
-    CreatedAt time.Time    `json:"createdAt,omitempty"`
+    Assignee  *models.User `json:"assignee,omitempty"`
+    CreatedAt *time.Time   `json:"createdAt,omitempty"`
+    ID        *uuid.UUID   `json:"id,omitempty"`
+    Title     *string      `json:"title,omitempty"`
 }
 ```
 
@@ -477,7 +485,7 @@ components:
 The `go.probo.inc/mcpgen/type` annotation accepts:
 
 1. **Built-in types**: `string`, `int`, `bool`, etc.
-2. **Standard library**: `time.Time`, `json.RawMessage`
+2. **Standard library**: `time.Time`, `json.RawMessage`. Use the full import path for packages that are not at the top level, such as `encoding/json.RawMessage`
 3. **Full import paths**: `github.com/google/uuid.UUID`
 
 The format is: `[import/path.]TypeName`
@@ -494,74 +502,72 @@ This is particularly useful for update operations where you want to differentiat
 
 ### Usage
 
-Add `go.probo.inc/mcpgen/omittable: true` to a property in your schema:
+Add `go.probo.inc/mcpgen/omittable: true` to a nullable property. It is an error on a property that does not accept `null`:
 
 ```yaml
-components:
-  schemas:
-    UpdateUserInput:
+# mcp.yaml
+info:
+  title: my-server
+  version: 1.0.0
+
+tools:
+  - name: update_user
+    description: Update the fields of a user that are provided
+    inputSchema:
       type: object
       properties:
+        userId:
+          type: string
         name:
-          type: string
+          anyOf:
+            - type: string
+            - type: "null"
           go.probo.inc/mcpgen/omittable: true
-        email:
-          type: string
+        bio:
+          anyOf:
+            - type: string
+            - type: "null"
           go.probo.inc/mcpgen/omittable: true
-        age:
-          type: integer
-          go.probo.inc/mcpgen/omittable: true
+      required: [userId]
 ```
 
 ### Generated Code
 
-mcpgen will wrap the field type in `mcp.Omittable[T]`:
+mcpgen wraps the type of the field, which is a pointer because it is nullable, in `mcp.Omittable[T]`:
 
 ```go
-package generated
+package types
 
 import "go.probo.inc/mcpgen/mcp"
 
 type UpdateUserInput struct {
-    Name  mcp.Omittable[string] `json:"name,omitempty"`
-    Email mcp.Omittable[string] `json:"email,omitempty"`
-    Age   mcp.Omittable[int64]  `json:"age,omitempty"`
+    Bio    mcp.Omittable[*string] `json:"bio,omitempty"`
+    Name   mcp.Omittable[*string] `json:"name,omitempty"`
+    UserId string                 `json:"userId"`
 }
 ```
 
 ### Working with Omittable Fields
 
-The `Omittable[T]` type provides several methods:
+`ValueOrZero()` returns `nil` when the field is null, so checking `IsSet()` is enough to update a nullable field:
 
 ```go
-func (r *Resolver) UpdateUser(ctx context.Context, input UpdateUserInput) error {
-    updates := map[string]interface{}{}
+func (r *Resolver) UpdateUserTool(ctx context.Context, req *mcp.CallToolRequest, input *types.UpdateUserInput) (*mcp.CallToolResult, map[string]any, error) {
+    user, err := r.db.GetUser(ctx, input.UserId)
+    if err != nil {
+        return nil, nil, err
+    }
 
-    // Check if name was provided
+    // Fields that were not provided are not changed. A null clears the field.
     if input.Name.IsSet() {
-        if input.Name.IsNull() {
-            // User explicitly wants to set name to null
-            updates["name"] = nil
-        } else {
-            // User wants to update name to a new value
-            name, _ := input.Name.Value()
-            updates["name"] = name
-        }
-    }
-    // If !IsSet(), the name field wasn't provided - don't touch it
-
-    // Check if email was provided
-    if input.Email.IsSet() {
-        if input.Email.IsNull() {
-            updates["email"] = nil
-        } else {
-            email := input.Email.ValueOrZero()
-            updates["email"] = email
-        }
+        user.Name = input.Name.ValueOrZero()
     }
 
-    // Apply updates...
-    return applyUpdates(ctx, updates)
+    if input.Bio.IsSet() {
+        user.Bio = input.Bio.ValueOrZero()
+    }
+
+    return nil, nil, r.db.SaveUser(ctx, user)
 }
 ```
 
@@ -575,73 +581,6 @@ func (r *Resolver) UpdateUser(ctx context.Context, input UpdateUserInput) error 
 - **`ValueOrZero() T`** - Returns the value if set and non-null, otherwise returns the zero value
 - **`Ptr() *T`** - Returns a pointer to the value if non-null, otherwise `nil`
 
-### Example: Partial Update
-
-Here's a complete example of using omittable fields for partial updates:
-
-```yaml
-# mcp.yaml
-tools:
-  - name: update_user
-    description: Update user fields (partial update)
-    inputSchema:
-      type: object
-      properties:
-        userId:
-          type: string
-        name:
-          type: string
-          go.probo.inc/mcpgen/omittable: true
-        email:
-          type: string
-          go.probo.inc/mcpgen/omittable: true
-        bio:
-          type: string
-          go.probo.inc/mcpgen/omittable: true
-      required: [userId]
-```
-
-Generated handler:
-
-```go
-func (r *Resolver) UpdateUser(ctx context.Context, args UpdateUserArgs) error {
-    user, err := r.db.GetUser(args.UserId)
-    if err != nil {
-        return err
-    }
-
-    // Only update fields that were explicitly provided
-    if args.Name.IsSet() {
-        if args.Name.IsNull() {
-            user.Name = nil  // Clear the name
-        } else {
-            name, _ := args.Name.Value()
-            user.Name = &name
-        }
-    }
-
-    if args.Email.IsSet() {
-        if args.Email.IsNull() {
-            user.Email = nil  // Clear the email
-        } else {
-            email, _ := args.Email.Value()
-            user.Email = &email
-        }
-    }
-
-    if args.Bio.IsSet() {
-        if args.Bio.IsNull() {
-            user.Bio = nil  // Clear the bio
-        } else {
-            bio, _ := args.Bio.Value()
-            user.Bio = &bio
-        }
-    }
-
-    return r.db.SaveUser(user)
-}
-```
-
 ### JSON Behavior
 
 When unmarshaling JSON:
@@ -653,34 +592,11 @@ When unmarshaling JSON:
 // Field explicitly null - IsSet() = true, IsNull() = true
 {"name": null}
 
-// Field with value - IsSet() = true, Value() returns the value
+// Field with value - IsSet() = true, Value() returns a pointer to the value
 {"name": "John"}
 ```
 
-### Combining with Nullable Types
-
-You can combine `go.probo.inc/mcpgen/omittable` with nullable types:
-
-```yaml
-properties:
-  middleName:
-    go.probo.inc/mcpgen/omittable: true
-    anyOf:
-      - type: string
-      - type: "null"
-```
-
-This generates:
-
-```go
-MiddleName mcp.Omittable[*string] `json:"middleName,omitempty"`
-```
-
-This allows four states:
-1. Not provided: `IsSet() = false`
-2. Explicitly null: `IsSet() = true, IsNull() = true`
-3. Empty string: `IsSet() = true, Value() = ("", true)`
-4. Actual value: `IsSet() = true, Value() = ("John", true)`
+Do not use omittable fields in outputs: a field that is not set is sent as `null`, not left out.
 
 ### Best Practices
 
@@ -695,8 +611,10 @@ This allows four states:
 ```yaml
 properties:
   email:
-    type: string
-    format: email
+    anyOf:
+      - type: string
+        maxLength: 255
+      - type: "null"
     go.probo.inc/mcpgen/omittable: true
 ```
 
@@ -706,4 +624,4 @@ properties:
 - The schema validation still uses the JSON Schema definition
 - Currently does not support field-level overrides (only schema-level)
 - The `go.probo.inc/mcpgen/type` annotation is a custom extension (not part of standard JSON Schema)
-- `go.probo.inc/mcpgen/omittable` only works at the field level, not for entire schemas
+- `go.probo.inc/mcpgen/omittable` only works on nullable fields, not for entire schemas
