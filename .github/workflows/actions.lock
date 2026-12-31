@@ -5,25 +5,25 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/codeql.yaml':
         - 'actions/checkout@v7.0.1'
-        - 'actions/setup-go@v7.0.0'
-        - 'github/codeql-action@v4.39.5'
+        - 'actions/setup-go@v7.1.0'
+        - 'github/codeql-action@v4.39.7'
     '.github/workflows/make.yaml':
         - 'actions/checkout@v7.0.1'
-        - 'actions/setup-go@v7.0.0'
-        - 'golangci/golangci-lint-action@v9.3.0'
+        - 'actions/setup-go@v7.1.0'
+        - 'golangci/golangci-lint-action@v10.0.0'
     '.github/workflows/release.yaml':
         - 'actions/attest-build-provenance@v4.2.2'
         - 'actions/attest-sbom@v4.1.0'
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
-        - 'actions/setup-go@v7.0.0'
+        - 'actions/setup-go@v7.1.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'anchore/sbom-action@v0.24.4'
         - 'anchore/scan-action@v7.4.3'
         - 'sigstore/cosign-installer@v4.1.4'
     '.github/workflows/secrets.yaml':
         - 'actions/checkout@v7.0.1'
-        - 'trufflesecurity/trufflehog@v3.100.1'
+        - 'trufflesecurity/trufflehog@v3.101.0'
     '.github/workflows/verify-lockfile.yml':
         - 'actions/checkout@v7.0.1'
 dependencies:
@@ -61,9 +61,9 @@ dependencies:
         commit: 'sha1-9000827ccba6bdab643e8b6fd33ac0654aef8333'
         owner_id: 44036562
         repo_id: 192626254
-    'actions/setup-go@v7.0.0':
-        ref: 'v7.0.0'
-        commit: 'sha1-b7ad1dad31e06c5925ef5d2fc7ad053ef454303e'
+    'actions/setup-go@v7.1.0':
+        ref: 'v7.1.0'
+        commit: 'sha1-d8cbb8045d7f43706b9177cceb36c1f91a6644d5'
         owner_id: 44036562
         repo_id: 192624594
     'actions/upload-artifact@v7.0.2':
@@ -81,14 +81,14 @@ dependencies:
         commit: 'sha1-11983a512817154c80a9db660c1a184be7513ed6'
         owner_id: 16208487
         repo_id: 212692077
-    'github/codeql-action@v4.39.5':
-        ref: 'v4.39.5'
-        commit: 'sha1-915412ff23e8b7659517e607487dbeae018f2934'
+    'github/codeql-action@v4.39.7':
+        ref: 'v4.39.7'
+        commit: 'sha1-536ab0cf61cdc964bbc218ac93b5274e7c297b2c'
         owner_id: 9919
         repo_id: 259445878
-    'golangci/golangci-lint-action@v9.3.0':
-        ref: 'v9.3.0'
-        commit: 'sha1-ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a'
+    'golangci/golangci-lint-action@v10.0.0':
+        ref: 'v10.0.0'
+        commit: 'sha1-7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6'
         owner_id: 35628013
         repo_id: 232539879
     'sigstore/cosign-installer@v4.1.4':
@@ -96,8 +96,8 @@ dependencies:
         commit: 'sha1-881c63bd87e38389154debd8331404ce7ca8a3ab'
         owner_id: 71096353
         repo_id: 351211695
-    'trufflesecurity/trufflehog@v3.100.1':
-        ref: 'v3.100.1'
-        commit: 'sha1-4ef51f69ca6347aaa76a5e64a87eac9c0c909f71'
+    'trufflesecurity/trufflehog@v3.101.0':
+        ref: 'v3.101.0'
+        commit: 'sha1-3dc82c45120c916f3c5bbc5d56f4a75bbb70cb47'
         owner_id: 79229934
         repo_id: 77726177
