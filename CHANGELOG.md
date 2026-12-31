@@ -25,6 +25,9 @@ versions that were available before.
 - **Breaking**: every validation keyword of a schema is published and
   enforced, including those next to a `$ref`. Many used to be dropped, so
   servers may reject calls that they accepted before
+- **Breaking**: `go.probo.inc/mcpgen/type` works on inline properties and array
+  items, so their Go types change. It used to be ignored there, and is an
+  error where it cannot be used
 - **Breaking**: the constant for an empty enum value ends with `Empty`
 - The `destructive` and `openWorld` hints are only sent when they are set.
   Clients assume that they are true otherwise

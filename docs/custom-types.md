@@ -35,8 +35,24 @@ components:
           type: string
 ```
 
-The annotation only works on schemas in `components.schemas`. It is ignored on
-inline schemas, such as a property, so use a `$ref` to the annotated schema.
+The annotation works on schemas in `components.schemas`, and on inline properties
+and array items:
+
+```yaml
+components:
+  schemas:
+    Event:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          go.probo.inc/mcpgen/type: github.com/google/uuid.UUID
+      required: [id]
+```
+
+It is an error where mcpgen does not generate a Go type, such as in `oneOf`, or
+directly on the input or output schema of a tool.
 
 ### Benefits
 - Type mapping lives with the schema definition
@@ -622,6 +638,5 @@ properties:
 
 - Custom types must be compatible with JSON marshaling/unmarshaling
 - The schema validation still uses the JSON Schema definition
-- Currently does not support field-level overrides (only schema-level)
 - The `go.probo.inc/mcpgen/type` annotation is a custom extension (not part of standard JSON Schema)
 - `go.probo.inc/mcpgen/omittable` only works on nullable fields, not for entire schemas

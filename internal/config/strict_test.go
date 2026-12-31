@@ -112,3 +112,27 @@ duplicate resource uriTemplate "a://{id}"
 duplicate prompt name "p"`)
 	})
 }
+
+func TestCheckAnnotationValues(t *testing.T) {
+	for _, test := range []struct {
+		keyword string
+		value   any
+		want    string
+	}{
+		{"go.probo.inc/mcpgen/type", "time.Time", ""},
+		{"go.probo.inc/mcpgen/type", "", "must be the name of a Go type"},
+		{"go.probo.inc/mcpgen/type", 1, "must be the name of a Go type"},
+		{"go.probo.inc/mcpgen/omittable", false, ""},
+		{"go.probo.inc/mcpgen/omittable", "true", "must be true or false"},
+	} {
+		errs := checkAnnotations(&Schema{Extra: map[string]any{test.keyword: test.value}}, "schema A")
+		if test.want == "" {
+			assert.Empty(t, errs)
+			continue
+		}
+
+		if assert.Len(t, errs, 1) {
+			assert.ErrorContains(t, errs[0], test.want)
+		}
+	}
+}

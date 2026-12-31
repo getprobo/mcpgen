@@ -120,7 +120,20 @@ func checkAnnotations(s *Schema, path string) []error {
 
 	for _, keyword := range slices.Sorted(maps.Keys(s.Extra)) {
 		name, ok := strings.CutPrefix(keyword, annotationPrefix)
-		if ok && name != "type" && name != "omittable" {
+		if !ok {
+			continue
+		}
+
+		switch name {
+		case "type":
+			if goType, ok := s.Extra[keyword].(string); !ok || goType == "" {
+				errs = append(errs, fmt.Errorf("%s in %s must be the name of a Go type", keyword, path))
+			}
+		case "omittable":
+			if _, ok := s.Extra[keyword].(bool); !ok {
+				errs = append(errs, fmt.Errorf("%s in %s must be true or false", keyword, path))
+			}
+		default:
 			errs = append(errs, fmt.Errorf("unknown keyword %s in %s", keyword, path))
 		}
 	}

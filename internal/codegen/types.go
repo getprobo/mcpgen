@@ -35,6 +35,8 @@ type TypeGenerator struct {
 	customMappings map[string]*CustomTypeMapping
 
 	declared map[string]declaration
+	// annotated has the schemas whose Go type annotation is used.
+	annotated map[*schema.Schema]bool
 	// path is the location in the spec of the schema being generated.
 	path     string
 	problems []error
@@ -49,6 +51,7 @@ func NewTypeGenerator() *TypeGenerator {
 		schemaVars:     make(map[string]string),
 		customMappings: make(map[string]*CustomTypeMapping),
 		declared:       make(map[string]declaration),
+		annotated:      make(map[*schema.Schema]bool),
 	}
 }
 
@@ -89,6 +92,8 @@ func (g *TypeGenerator) Generate(packageName string) ([]byte, error) {
 
 		if mapping, hasCustomMapping := g.customMappings[name]; hasCustomMapping {
 			for _, entry := range g.schemas[name] {
+				g.annotated[entry.schema] = true
+
 				if entry.isReferenced && mapping.ImportPath != "" {
 					g.addProblem("schema %s has a custom Go type, but %s needs a generated type with that name: rename the schema", name, entry.path)
 				}
@@ -113,6 +118,16 @@ func (g *TypeGenerator) Generate(packageName string) ([]byte, error) {
 			if typeCode != "" && g.types[typeName] == "" {
 				g.types[typeName] = typeCode
 			}
+		}
+	}
+
+	for _, name := range schemaNames {
+		if _, hasCustomMapping := g.customMappings[name]; hasCustomMapping {
+			continue
+		}
+
+		for _, entry := range g.schemas[name] {
+			g.checkAnnotationsUsed(entry.schema, entry.path)
 		}
 	}
 
@@ -443,22 +458,47 @@ func (g *TypeGenerator) generateArrayType(name string, s *schema.Schema, depth i
 	return arrayType, nil
 }
 
-func (g *TypeGenerator) goType(s *schema.Schema, hint string) (string, error) {
-	if file, err := schema.GetMCPFile(s); err != nil {
-		return "", err
-	} else if file != nil {
-		if goType := extractGoTypeAnnotation(s); goType != "" {
-			mapping := parseTypeMapping(goType)
-			if mapping.ImportPath != "" {
-				g.imports[mapping.ImportPath] = true
-			}
+// checkAnnotationsUsed reports the Go type annotations in s that have no effect
+// because no Go type is generated for the schema they are on.
+func (g *TypeGenerator) checkAnnotationsUsed(s *schema.Schema, path string) {
+	if s == nil {
+		return
+	}
 
-			if nullable, _ := isNullableType(s); nullable || mapping.IsPointer {
-				return "*" + mapping.GoType, nil
-			}
-
-			return mapping.GoType, nil
+	if extractGoTypeAnnotation(s) != "" {
+		if !g.annotated[s] {
+			g.addProblem("%s: go.probo.inc/mcpgen/type is not supported here: use it on a component, a property or an array item", path)
 		}
+
+		// The custom type replaces everything below.
+		return
+	}
+
+	shallowCopy := *s
+	_ = schema.MapSubSchemas(&shallowCopy, func(location string, subSchema *schema.Schema) (*schema.Schema, error) {
+		g.checkAnnotationsUsed(subSchema, path+": "+location)
+		return subSchema, nil
+	})
+}
+
+func (g *TypeGenerator) goType(s *schema.Schema, hint string) (string, error) {
+	if _, err := schema.GetMCPFile(s); err != nil {
+		return "", err
+	}
+
+	if goType := extractGoTypeAnnotation(s); goType != "" {
+		g.annotated[s] = true
+
+		mapping := parseTypeMapping(goType)
+		if mapping.ImportPath != "" {
+			g.imports[mapping.ImportPath] = true
+		}
+
+		if nullable, _ := isNullableType(s); nullable || mapping.IsPointer {
+			return "*" + mapping.GoType, nil
+		}
+
+		return mapping.GoType, nil
 	}
 
 	if s.Ref != "" {
