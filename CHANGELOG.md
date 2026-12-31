@@ -4,6 +4,8 @@ All notable changes to mcpgen will be documented in this file.
 
 ## Unreleased
 
+## [0.1.0] - 2026-12-30
+
 First tagged release. The changes below are relative to the untagged
 versions that were available before.
 
